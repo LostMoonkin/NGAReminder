@@ -27,8 +27,9 @@ import (
 const contentPageSize = 50
 
 type ContentSearch struct {
-	By    string
-	Query string
+	By       string
+	Query    string
+	Provided bool
 }
 
 type SavedContent struct {
@@ -74,7 +75,7 @@ func applyContentSearch(kind string, filter *repository.ContentFilter, search Co
 	by = strings.TrimSpace(search.By)
 	query = strings.TrimSpace(search.Query)
 	if kind == "users" {
-		if by != "" || query != "" {
+		if search.Provided || by != "" || query != "" {
 			return "", "", InvalidInput("仅主题内容支持按 UID 或昵称搜索")
 		}
 		return "", "", nil

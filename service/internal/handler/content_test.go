@@ -849,7 +849,40 @@ func TestSavedPostPaginationAndAuthorSearch(t *testing.T) {
 		t.Fatal("out-of-range page did not preserve empty state and recovery links")
 	}
 	expectStatus(t, request(t, router, "GET", "/admin/threads/1001?page=0", ""), 400)
+	expectStatus(t, request(t, router, "GET", "/admin/threads/1001?page=-1", ""), 400)
+	expectStatus(t, request(t, router, "GET", "/admin/threads/1001?page=99999999999999999999", ""), 400)
 	expectStatus(t, request(t, router, "GET", "/admin/threads/1001?page=abc", ""), 400)
+
+	// 空主题（0 条）与单页主题（1 页）不展示多余跳转；单页越界可返回首页。
+	emptyThread := request(t, router, "GET", "/admin/threads/9999", "")
+	expectStatus(t, emptyThread, 200)
+	if !strings.Contains(emptyThread.Body.String(), "还没有保存内容") || strings.Contains(emptyThread.Body.String(), `class="pagination-jump"`) {
+		t.Fatal("empty thread rendered unexpected state or jump form")
+	}
+	if _, err := store.InsertPosts(ctx, []repository.Post{
+		{TID: 1002, Key: "main", Kind: "main", Floor: 0, AuthorUID: 2004, Author: "A+B", Body: "single-page-post", PublishedAt: &now, SourceURL: "https://bbs.nga.cn/read.php?tid=1002"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	singlePage := request(t, router, "GET", "/admin/threads/1002", "")
+	expectStatus(t, singlePage, 200)
+	if !strings.Contains(singlePage.Body.String(), "第 1 / 1 页") || strings.Contains(singlePage.Body.String(), "末页") || strings.Contains(singlePage.Body.String(), `class="pagination-jump"`) {
+		t.Fatal("single-page thread showed redundant pagination controls")
+	}
+	singlePageOut := request(t, router, "GET", "/admin/threads/1002?page=2", "")
+	expectStatus(t, singlePageOut, 200)
+	if !strings.Contains(singlePageOut.Body.String(), "当前页没有内容") || !strings.Contains(singlePageOut.Body.String(), `href="?page=1">首页</a>`) {
+		t.Fatal("single-page out-of-range did not preserve recovery link")
+	}
+	plusAuthor := send(t, router, "GET", "/api/v1/threads/1002/posts?"+url.Values{"search_by": {"author"}, "q": {"A+B"}}.Encode(), cfg.APIToken, nil)
+	expectStatus(t, plusAuthor, 200)
+	var plusData service.SavedContent
+	if err := json.Unmarshal(plusAuthor.Body.Bytes(), &plusData); err != nil {
+		t.Fatal(err)
+	}
+	if plusData.Total != 1 || plusData.SearchQuery != "A+B" {
+		t.Fatalf("plus sign author search failed: %+v", plusData)
+	}
 
 	// 2. 主题 API 返回 total_pages，超出页码返回空 posts 且保持原页码。
 	apiResp := send(t, router, "GET", "/api/v1/threads/1001/posts?page=99", cfg.APIToken, nil)
@@ -884,9 +917,16 @@ func TestSavedPostPaginationAndAuthorSearch(t *testing.T) {
 	if apiData.Total != 60 || apiData.TotalPages != 2 || len(apiData.Posts) != 10 || apiData.SearchBy != "uid" || apiData.SearchQuery != "2001" {
 		t.Fatalf("unexpected UID search API page 2: %+v", apiData)
 	}
+	// 搜索生效且有匹配结果时请求越界页，不能误报“没有找到匹配的帖子”。
+	uidSearchOut := request(t, router, "GET", "/admin/threads/1001?search_by=uid&q=2001&page=99", "")
+	expectStatus(t, uidSearchOut, 200)
+	body = uidSearchOut.Body.String()
+	if !strings.Contains(body, "共 60 条") || !strings.Contains(body, "第 99 / 2 页") || !strings.Contains(body, "当前页没有内容") || strings.Contains(body, "没有找到匹配的帖子") {
+		t.Fatal("out-of-range page during active search showed contradictory empty state")
+	}
 
-	// 4. 帖子内按昵称精确搜索：不误命中子串 "老王头"，且正确 URL 编码特殊字符昵称。
-	authorExact := send(t, router, "GET", "/api/v1/threads/1001/posts?"+url.Values{"search_by": {"author"}, "q": {"老王"}}.Encode(), cfg.APIToken, nil)
+	// 4. 帖子内按昵称精确搜索：不误命中子串 "老王头"，裁剪首尾空白，且正确 URL 编码特殊字符昵称。
+	authorExact := send(t, router, "GET", "/api/v1/threads/1001/posts?"+url.Values{"search_by": {"author"}, "q": {" 老王 "}}.Encode(), cfg.APIToken, nil)
 	expectStatus(t, authorExact, 200)
 	if err := json.Unmarshal(authorExact.Body.Bytes(), &apiData); err != nil {
 		t.Fatal(err)
@@ -957,5 +997,8 @@ func TestSavedPostPaginationAndAuthorSearch(t *testing.T) {
 		t.Fatalf("unexpected user API page 2: %+v", userData)
 	}
 	expectStatus(t, request(t, router, "GET", "/admin/users/2001?search_by=uid&q=2001", ""), 400)
+	expectStatus(t, request(t, router, "GET", "/admin/users/2001?search_by=", ""), 400)
+	expectStatus(t, request(t, router, "GET", "/admin/users/2001?q=2001", ""), 400)
 	expectStatus(t, send(t, router, "GET", "/api/v1/users/2001/posts?search_by=author&q=%E8%80%81%E7%8E%8B", cfg.APIToken, nil), 400)
+	expectStatus(t, send(t, router, "GET", "/api/v1/users/2001/posts?q=%20", cfg.APIToken, nil), 400)
 }

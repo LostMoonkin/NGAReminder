@@ -51,9 +51,12 @@ func (h *Handler) renderContent(c *gin.Context, kind string, id int64) {
 		h.problem(c, service.InvalidInput("页码必须为有效正整数"))
 		return
 	}
+	searchBy, hasBy := c.GetQuery("search_by")
+	searchQuery, hasQuery := c.GetQuery("q")
 	search := service.ContentSearch{
-		By:    c.Query("search_by"),
-		Query: c.Query("q"),
+		By:       searchBy,
+		Query:    searchQuery,
+		Provided: hasBy || hasQuery,
 	}
 	data, err := h.monitor.Content(c.Request.Context(), kind, id, page, search)
 	if err != nil {
