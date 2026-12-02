@@ -13,6 +13,7 @@ import (
 type ContentFilter struct {
 	TID, UID       int64
 	AuthorUIDs     []int64
+	AuthorName     string
 	StartAt, EndAt *time.Time
 }
 
@@ -24,8 +25,13 @@ func (s *Store) contentQuery(ctx context.Context, f ContentFilter) *gorm.DB {
 	if f.UID > 0 {
 		q = q.Where("author_uid = ?", f.UID)
 	}
-	if len(f.AuthorUIDs) > 0 {
+	if len(f.AuthorUIDs) == 1 {
+		q = q.Where("author_uid = ?", f.AuthorUIDs[0])
+	} else if len(f.AuthorUIDs) > 1 {
 		q = q.Where("author_uid IN ?", f.AuthorUIDs)
+	}
+	if f.AuthorName != "" {
+		q = q.Where("author = ?", f.AuthorName)
 	}
 	if f.StartAt != nil {
 		q = q.Where("published_at >= ?", *f.StartAt)

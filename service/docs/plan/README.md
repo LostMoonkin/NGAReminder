@@ -52,7 +52,7 @@
 
 性能优化：[Spec22：大规模内容导出性能优化](../spec/22-export-performance-optimization.md)，已完成实现与自测。消除大帖子导出中的 $O(N^2)$ 分页排序与引用 N+1 查库，优化 ZIP 资源缓存、流式写入与 Markdown 转义复用。
 
-补充功能：[Spec23：已保存帖子分页跳转与帖子内作者搜索](../spec/23-saved-post-navigation-and-search.md)，待实现。为已保存帖子浏览新增按页数跳转、首末页直达，为主题内容页新增按 UID/昵称精确搜索并补齐 SQLite 联合索引。
+补充功能：[Spec23：已保存帖子分页跳转与帖子内作者搜索](../spec/23-saved-post-navigation-and-search.md)，已完成实现与自测。为已保存帖子浏览新增按页数跳转、首末页直达，为主题内容页新增按 UID/昵称精确搜索并补齐 SQLite 联合索引。
 
 实际切换顺序：**Rust server 停机 → PG 迁移 SQLite → 核验 → Go 服务上线**。Go 制品、迁移工具、部署配置和副本演练在正式停机前准备完成；阶段编号不是停机期间的开发顺序。
 

@@ -205,6 +205,17 @@ if (one('[data-auto-refresh]')) {
     if (!dirty && !editing && !document.hidden && !confirmation?.open) location.reload();
   }, 5000);
 }
+document.querySelectorAll('[data-post-search]').forEach(form => {
+  const select = one('[data-post-search-by]', form);
+  const input = one('[data-post-search-input]', form);
+  if (!select || !input) return;
+  const sync = () => {
+    input.placeholder = select.value === 'author' ? '输入精确作者昵称' : '输入作者 UID';
+  };
+  select.addEventListener('change', sync);
+  sync();
+});
+
 if (location.pathname === '/admin') {
   if (location.hash === '#account') location.replace('/admin/settings');
   if (location.hash === '#saved-threads') location.replace('/admin/library');

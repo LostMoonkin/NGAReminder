@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/gin-gonic/gin"
 	"net/http"
+	"net/url"
 	"ngareminder/service/internal/logging"
 	"ngareminder/service/internal/repository"
 	"ngareminder/service/internal/service"
@@ -42,34 +43,77 @@ func (h *Handler) userContent(c *gin.Context) {
 	if !ok {
 		return
 	}
+	h.renderContent(c, "users", uid)
+}
+func (h *Handler) renderContent(c *gin.Context, kind string, id int64) {
 	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
 	if err != nil || page < 1 || page > int(^uint(0)>>1)/50 {
 		h.problem(c, service.InvalidInput("页码必须为有效正整数"))
 		return
 	}
-	data, err := h.monitor.Content(c.Request.Context(), "users", uid, page)
+	search := service.ContentSearch{
+		By:    c.Query("search_by"),
+		Query: c.Query("q"),
+	}
+	data, err := h.monitor.Content(c.Request.Context(), kind, id, page, search)
 	if err != nil {
 		h.problem(c, err)
 		return
 	}
 	if isAPI(c) {
-		c.JSON(200, data)
+		c.JSON(http.StatusOK, data)
 		return
 	}
-	previous, next := 0, 0
+	pageURL := func(target int) string {
+		q := url.Values{}
+		if data.SearchQuery != "" {
+			q.Set("search_by", data.SearchBy)
+			q.Set("q", data.SearchQuery)
+		}
+		q.Set("page", strconv.Itoa(target))
+		return "?" + q.Encode()
+	}
+	var firstURL, previousURL, nextURL, lastURL string
 	if page > 1 {
-		previous = page - 1
+		firstURL = pageURL(1)
+		if data.TotalPages > 0 && page <= data.TotalPages {
+			previousURL = pageURL(page - 1)
+		}
 	}
-	if int64(page)*50 < data.Total {
-		next = page + 1
+	if data.TotalPages > 0 && page < data.TotalPages {
+		nextURL = pageURL(page + 1)
 	}
-	h.render(c, 200, "posts", gin.H{
-		"Data":           data,
-		"Previous":       previous,
-		"Next":           next,
-		"AsyncThreshold": h.monitor.Exports().Threshold(),
-		"RetentionDays":  h.monitor.Exports().RetentionDays(),
-		"TraceID":        logging.TraceID(c.Request.Context()),
+	if data.TotalPages > 1 && page != data.TotalPages {
+		lastURL = pageURL(data.TotalPages)
+	}
+	selectedSearchBy := "uid"
+	if data.SearchBy != "" {
+		selectedSearchBy = data.SearchBy
+	} else if strings.TrimSpace(search.By) == "author" {
+		selectedSearchBy = "author"
+	}
+	clearSearchURL := ""
+	if data.TID > 0 {
+		clearSearchURL = fmt.Sprintf("/admin/threads/%d", data.TID)
+	}
+	jumpValue := page
+	if data.TotalPages > 0 && jumpValue > data.TotalPages {
+		jumpValue = data.TotalPages
+	}
+	h.render(c, http.StatusOK, "posts", gin.H{
+		"Data":             data,
+		"FirstURL":         firstURL,
+		"PreviousURL":      previousURL,
+		"NextURL":          nextURL,
+		"LastURL":          lastURL,
+		"ShowJump":         data.TotalPages > 1 || (data.TotalPages > 0 && page > data.TotalPages),
+		"JumpValue":        jumpValue,
+		"SelectedSearchBy": selectedSearchBy,
+		"HasSearch":        data.SearchQuery != "",
+		"ClearSearchURL":   clearSearchURL,
+		"AsyncThreshold":   h.monitor.Exports().Threshold(),
+		"RetentionDays":    h.monitor.Exports().RetentionDays(),
+		"TraceID":          logging.TraceID(c.Request.Context()),
 	})
 }
 func exportContentMIME(format string) string {

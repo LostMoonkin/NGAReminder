@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http/httptest"
 	"net/url"
@@ -746,4 +747,215 @@ func TestAsyncContentExportLifecycle(t *testing.T) {
 	if _, err = os.Stat(abandonedTmp); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("abandoned temp export file was not cleaned on restart")
 	}
+}
+
+func TestSavedPostPaginationAndAuthorSearch(t *testing.T) {
+	cfg := testConfig(t)
+	var logs bytes.Buffer
+	router, store, _ := openAppWithTransport(t, cfg, &logs, exportNoNetwork{t})
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	// 构造 125 条主题 1001 帖子（3 页）：
+	// - UID 2001（昵称 "老王"）：1 条主楼 + 58 条普通回复 + 1 条楼中楼评论 = 60 条（2 页）
+	// - UID 2002（昵称 "老王头"）：10 条回复（验证精确匹配不误命中子串）
+	// - UID 2003（昵称 "A&B 空格"）：55 条回复（2 页，验证特殊字符 URL 编码保留）
+	posts := make([]repository.Post, 0, 125)
+	posts = append(posts, repository.Post{
+		TID: 1001, Key: "main", PID: 0, Kind: "main", Floor: 0,
+		AuthorUID: 2001, Author: "老王", Subject: "测试长帖", Body: "main-2001",
+		PublishedAt: &now, SourceURL: "https://bbs.nga.cn/read.php?tid=1001",
+	})
+	floor := int64(1)
+	for i := 0; i < 58; i++ {
+		pid := int64(10000 + i)
+		posts = append(posts, repository.Post{
+			TID: 1001, Key: fmt.Sprintf("pid:%d", pid), PID: pid, Kind: "reply", Floor: floor,
+			AuthorUID: 2001, Author: "老王", Body: fmt.Sprintf("reply-2001-%02d", i),
+			PublishedAt: &now, SourceURL: fmt.Sprintf("https://bbs.nga.cn/read.php?tid=1001&pid=%d", pid),
+		})
+		floor++
+	}
+	posts = append(posts, repository.Post{
+		TID: 1001, Key: "pid:19999", PID: 19999, Kind: "comment", Floor: 0, ParentKey: "pid:10000", ParentFloor: 1,
+		AuthorUID: 2001, Author: "老王", Body: "comment-2001",
+		PublishedAt: &now, SourceURL: "https://bbs.nga.cn/read.php?tid=1001&pid=19999",
+	})
+	for i := 0; i < 10; i++ {
+		pid := int64(20000 + i)
+		posts = append(posts, repository.Post{
+			TID: 1001, Key: fmt.Sprintf("pid:%d", pid), PID: pid, Kind: "reply", Floor: floor,
+			AuthorUID: 2002, Author: "老王头", Body: fmt.Sprintf("reply-2002-%02d", i),
+			PublishedAt: &now, SourceURL: fmt.Sprintf("https://bbs.nga.cn/read.php?tid=1001&pid=%d", pid),
+		})
+		floor++
+	}
+	for i := 0; i < 55; i++ {
+		pid := int64(30000 + i)
+		posts = append(posts, repository.Post{
+			TID: 1001, Key: fmt.Sprintf("pid:%d", pid), PID: pid, Kind: "reply", Floor: floor,
+			AuthorUID: 2003, Author: "A&B 空格", Body: fmt.Sprintf("reply-2003-%02d", i),
+			PublishedAt: &now, SourceURL: fmt.Sprintf("https://bbs.nga.cn/read.php?tid=1001&pid=%d", pid),
+		})
+		floor++
+	}
+	if _, err := store.InsertPosts(ctx, posts); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 主题分页：第 1 页、跳到第 2 页、直达末页（第 3 页）、超出总页数保留空列表行为。
+	page1 := request(t, router, "GET", "/admin/threads/1001", "")
+	expectStatus(t, page1, 200)
+	body := page1.Body.String()
+	for _, needle := range []string{
+		"第 1 / 3 页",
+		`href="?page=2"`,
+		`href="?page=3">末页（3）</a>`,
+		`class="pagination-jump"`,
+		`name="search_by"`,
+		`name="q"`,
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("thread page 1 missing %q", needle)
+		}
+	}
+	if strings.Contains(body, ">首页</a>") || strings.Contains(body, "← 上一页") {
+		t.Fatal("thread page 1 must not show first/previous links")
+	}
+
+	page2 := request(t, router, "GET", "/admin/threads/1001?page=2", "")
+	expectStatus(t, page2, 200)
+	body = page2.Body.String()
+	for _, needle := range []string{"第 2 / 3 页", `href="?page=1">首页</a>`, `href="?page=1">← 上一页</a>`, `href="?page=3">下一页 →</a>`, `href="?page=3">末页（3）</a>`} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("thread page 2 missing %q", needle)
+		}
+	}
+
+	pageLast := request(t, router, "GET", "/admin/threads/1001?page=3", "")
+	expectStatus(t, pageLast, 200)
+	body = pageLast.Body.String()
+	if !strings.Contains(body, "第 3 / 3 页") || !strings.Contains(body, "reply-2003-54") || !strings.Contains(body, `href="?page=1">首页</a>`) || !strings.Contains(body, `href="?page=2">← 上一页</a>`) {
+		t.Fatal("thread last page content or controls incorrect")
+	}
+	if strings.Contains(body, "下一页 →") || strings.Contains(body, "末页（3）") {
+		t.Fatal("thread last page must not show next/last links")
+	}
+
+	pageOut := request(t, router, "GET", "/admin/threads/1001?page=99", "")
+	expectStatus(t, pageOut, 200)
+	body = pageOut.Body.String()
+	if !strings.Contains(body, "第 99 / 3 页") || !strings.Contains(body, "当前页没有内容") || !strings.Contains(body, `href="?page=1">首页</a>`) || !strings.Contains(body, `href="?page=3">末页（3）</a>`) {
+		t.Fatal("out-of-range page did not preserve empty state and recovery links")
+	}
+	expectStatus(t, request(t, router, "GET", "/admin/threads/1001?page=0", ""), 400)
+	expectStatus(t, request(t, router, "GET", "/admin/threads/1001?page=abc", ""), 400)
+
+	// 2. 主题 API 返回 total_pages，超出页码返回空 posts 且保持原页码。
+	apiResp := send(t, router, "GET", "/api/v1/threads/1001/posts?page=99", cfg.APIToken, nil)
+	expectStatus(t, apiResp, 200)
+	var apiData service.SavedContent
+	if err := json.Unmarshal(apiResp.Body.Bytes(), &apiData); err != nil {
+		t.Fatal(err)
+	}
+	if apiData.Page != 99 || apiData.TotalPages != 3 || apiData.Total != 125 || len(apiData.Posts) != 0 {
+		t.Fatalf("unexpected out-of-range API payload: %+v", apiData)
+	}
+
+	// 3. 帖子内按 UID 精确搜索（含主楼、回复与楼中楼）并跨页保留搜索条件。
+	uidSearch1 := request(t, router, "GET", "/admin/threads/1001?search_by=uid&q=2001", "")
+	expectStatus(t, uidSearch1, 200)
+	body = uidSearch1.Body.String()
+	if !strings.Contains(body, "共 60 条") || !strings.Contains(body, "第 1 / 2 页") || !strings.Contains(body, "main-2001") || !strings.Contains(body, "comment-2001") {
+		t.Fatal("UID search page 1 missing main/comment or counts")
+	}
+	if strings.Contains(body, "reply-2002-") || strings.Contains(body, "reply-2003-") {
+		t.Fatal("UID search leaked posts from other authors")
+	}
+	wantNext := url.Values{"search_by": {"uid"}, "q": {"2001"}, "page": {"2"}}.Encode()
+	if !strings.Contains(body, `href="?`+strings.ReplaceAll(wantNext, "&", "&amp;")+`"`) || !strings.Contains(body, `name="search_by" value="uid"`) || !strings.Contains(body, `name="q" value="2001"`) || !strings.Contains(body, `href="/admin/threads/1001">重置</a>`) {
+		t.Fatal("UID search pagination/jump/reset controls did not preserve search params")
+	}
+	uidSearchAPI2 := send(t, router, "GET", "/api/v1/threads/1001/posts?search_by=uid&q=2001&page=2", cfg.APIToken, nil)
+	expectStatus(t, uidSearchAPI2, 200)
+	if err := json.Unmarshal(uidSearchAPI2.Body.Bytes(), &apiData); err != nil {
+		t.Fatal(err)
+	}
+	if apiData.Total != 60 || apiData.TotalPages != 2 || len(apiData.Posts) != 10 || apiData.SearchBy != "uid" || apiData.SearchQuery != "2001" {
+		t.Fatalf("unexpected UID search API page 2: %+v", apiData)
+	}
+
+	// 4. 帖子内按昵称精确搜索：不误命中子串 "老王头"，且正确 URL 编码特殊字符昵称。
+	authorExact := send(t, router, "GET", "/api/v1/threads/1001/posts?"+url.Values{"search_by": {"author"}, "q": {"老王"}}.Encode(), cfg.APIToken, nil)
+	expectStatus(t, authorExact, 200)
+	if err := json.Unmarshal(authorExact.Body.Bytes(), &apiData); err != nil {
+		t.Fatal(err)
+	}
+	if apiData.Total != 60 || apiData.TotalPages != 2 || apiData.SearchBy != "author" || apiData.SearchQuery != "老王" {
+		t.Fatalf("exact author search matched wrong count (must exclude 老王头): %+v", apiData)
+	}
+	specialAuthor := request(t, router, "GET", "/admin/threads/1001?"+url.Values{"search_by": {"author"}, "q": {"A&B 空格"}}.Encode(), "")
+	expectStatus(t, specialAuthor, 200)
+	body = specialAuthor.Body.String()
+	wantSpecialNext := url.Values{"search_by": {"author"}, "q": {"A&B 空格"}, "page": {"2"}}.Encode()
+	if !strings.Contains(body, "共 55 条") || !strings.Contains(body, "第 1 / 2 页") || !strings.Contains(html.UnescapeString(body), `href="?`+wantSpecialNext+`"`) {
+		t.Fatalf("special-char author search did not encode pagination query properly; want=%q", wantSpecialNext)
+	}
+	specialAuthorPage2 := request(t, router, "GET", "/admin/threads/1001?"+wantSpecialNext, "")
+	expectStatus(t, specialAuthorPage2, 200)
+	if !strings.Contains(specialAuthorPage2.Body.String(), "第 2 / 2 页") || !strings.Contains(specialAuthorPage2.Body.String(), "reply-2003-54") {
+		t.Fatal("following encoded special-char author pagination link failed")
+	}
+
+	// 5. 空搜索词回退全帖，无匹配结果显示独立空状态，非法搜索参数返回 400。
+	blankSearch := send(t, router, "GET", "/api/v1/threads/1001/posts?search_by=author&q=%20%20", cfg.APIToken, nil)
+	expectStatus(t, blankSearch, 200)
+	var blankData service.SavedContent
+	if err := json.Unmarshal(blankSearch.Body.Bytes(), &blankData); err != nil {
+		t.Fatal(err)
+	}
+	if blankData.Total != 125 || blankData.TotalPages != 3 || blankData.SearchBy != "" || blankData.SearchQuery != "" {
+		t.Fatalf("blank query should not filter: %+v", blankData)
+	}
+	emptySearch := request(t, router, "GET", "/admin/threads/1001?"+url.Values{"search_by": {"author"}, "q": {"不存在昵称"}}.Encode(), "")
+	expectStatus(t, emptySearch, 200)
+	if !strings.Contains(emptySearch.Body.String(), "没有找到匹配的帖子") || !strings.Contains(emptySearch.Body.String(), "查看全部帖子") {
+		t.Fatal("empty author search did not show dedicated empty state")
+	}
+	for _, bad := range []string{
+		"/api/v1/threads/1001/posts?search_by=uid&q=abc",
+		"/api/v1/threads/1001/posts?search_by=uid&q=0",
+		"/api/v1/threads/1001/posts?search_by=uid&q=-1",
+		"/api/v1/threads/1001/posts?search_by=unknown&q=2001",
+		"/api/v1/threads/1001/posts?q=2001",
+		"/admin/threads/1001?search_by=uid&q=abc",
+	} {
+		if strings.HasPrefix(bad, "/api/") {
+			expectStatus(t, send(t, router, "GET", bad, cfg.APIToken, nil), 400)
+		} else {
+			expectStatus(t, request(t, router, "GET", bad, ""), 400)
+		}
+	}
+
+	// 6. 用户内容页支持分页跳转与末页，但不展示搜索框，且拒绝作者搜索参数（返回 400）。
+	userPage := request(t, router, "GET", "/admin/users/2001", "")
+	expectStatus(t, userPage, 200)
+	body = userPage.Body.String()
+	if !strings.Contains(body, "第 1 / 2 页") || !strings.Contains(body, `href="?page=2">末页（2）</a>`) || !strings.Contains(body, `class="pagination-jump"`) {
+		t.Fatal("user content page missing total pages, last page, or jump form")
+	}
+	if strings.Contains(body, `class="post-search"`) {
+		t.Fatal("user content page must not render thread author search form")
+	}
+	userAPI := send(t, router, "GET", "/api/v1/users/2001/posts?page=2", cfg.APIToken, nil)
+	expectStatus(t, userAPI, 200)
+	var userData service.SavedContent
+	if err := json.Unmarshal(userAPI.Body.Bytes(), &userData); err != nil {
+		t.Fatal(err)
+	}
+	if userData.Total != 60 || userData.TotalPages != 2 || len(userData.Posts) != 10 {
+		t.Fatalf("unexpected user API page 2: %+v", userData)
+	}
+	expectStatus(t, request(t, router, "GET", "/admin/users/2001?search_by=uid&q=2001", ""), 400)
+	expectStatus(t, send(t, router, "GET", "/api/v1/users/2001/posts?search_by=author&q=%E8%80%81%E7%8E%8B", cfg.APIToken, nil), 400)
 }

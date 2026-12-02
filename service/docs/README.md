@@ -292,7 +292,7 @@ UID 初始化与增量规则：
 | `DELETE /api/v1/watches/:id` | 仅删除监控配置，保留帖子 |
 | `POST /api/v1/watches/:id/run` | 返回 202、运行记录和 `Location: /api/v1/runs/:id` |
 | `GET /api/v1/runs/:id` | 运行状态、时间、来源、页数、新增数量、错误摘要和关联 ID |
-| `GET /api/v1/threads/:tid/posts?page=1` | `posts`、`total`、`page` 和最近 `runs`，每页 50 条 |
+| `GET /api/v1/threads/:tid/posts?page=1` | `posts`、`total`、`page`、`total_pages` 和最近 `runs`，每页 50 条；支持可选 `search_by=uid\|author` 与 `q` 精确筛选 |
 
 参数错误返回 400，记录不存在返回 404，已有任务、手动暂停或核验模式返回 409，NGA 认证拒绝返回 422。远端故障不会被当作空数据成功；错误响应包含 `trace_id`，详细原因和栈见日志。
 
@@ -410,7 +410,7 @@ Markdown 按 [Spec13](spec/13-markdown-rendering.md) 复刻 ngapost2md 的渲染
 | API（Bearer token） | 行为 |
 | --- | --- |
 | `GET /api/v1/users` | `users` 汇总：`watch_id`、`uid`、`username`、`post_count`、`thread_count`、`last_published_at` |
-| `GET /api/v1/users/:uid/posts?page=1` | 目标用户的已保存内容及分页信息 |
+| `GET /api/v1/users/:uid/posts?page=1` | 目标用户的已保存内容及分页信息（含 `total_pages`） |
 | `GET /api/v1/exports/threads/:id?format=markdown`、`.../users/:id?format=zip` | `format` 为 `markdown` 或 `zip`；可选 `start_at`、`end_at` 按 `published_at` 秒级闭区间筛选；主题导出额外支持可选 `uids`（或 `author_uids`，逗号/空白分隔或重复参数）过滤作者 UID。匹配条数不超过 `async_export_threshold` 时直接流式返回文件，超过阈值时返回 `202` 与异步任务详情 |
 | `GET /api/v1/export-tasks`、`GET /api/v1/export-tasks/:id`、`GET /api/v1/export-tasks/:id/download` | 查询异步导出任务列表、单条任务详情及下载有效期内已完成文件（未完成返回 409，已过期返回 410） |
 | `GET /api/v1/resources` | 只读资源扫描及下载设置；`database_bytes`、`assets_bytes`、`assets_count`、`not_found_count`、`ignored_count` 返回当次统计 |

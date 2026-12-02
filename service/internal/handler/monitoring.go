@@ -200,35 +200,7 @@ func (h *Handler) posts(c *gin.Context) {
 	if !ok {
 		return
 	}
-	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
-	if err != nil || page < 1 || page > int(^uint(0)>>1)/50 {
-		h.problem(c, service.InvalidInput("page 必须为有效正整数"))
-		return
-	}
-	data, err := h.monitor.Content(c.Request.Context(), "threads", tid, page)
-	if err != nil {
-		h.problem(c, err)
-		return
-	}
-	if isAPI(c) {
-		c.JSON(http.StatusOK, data)
-		return
-	}
-	previous, next := 0, 0
-	if page > 1 {
-		previous = page - 1
-	}
-	if int64(page)*50 < data.Total {
-		next = page + 1
-	}
-	h.render(c, http.StatusOK, "posts", gin.H{
-		"Data":           data,
-		"Previous":       previous,
-		"Next":           next,
-		"AsyncThreshold": h.monitor.Exports().Threshold(),
-		"RetentionDays":  h.monitor.Exports().RetentionDays(),
-		"TraceID":        logging.TraceID(c.Request.Context()),
-	})
+	h.renderContent(c, "threads", tid)
 }
 
 func (h *Handler) id(c *gin.Context, key string) (int64, bool) {

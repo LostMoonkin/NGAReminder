@@ -176,8 +176,17 @@ tr:last-child td { border-bottom: 0; }
 .table-title { min-width: 210px; max-width: 440px; }
 .table-title > a { color: var(--ink); display: block; font-weight: 550; }
 .table-meta { display: block; margin-top: 7px; font-size: 11px; color: var(--muted); }
-.pagination { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 22px; margin-top: 18px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
-.pagination-links { display: flex; gap: 22px; }
+.pagination { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding-top: 22px; margin-top: 18px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.pagination-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 22px; }
+.pagination-links { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+.pagination-jump { display: flex; align-items: center; gap: 8px; margin: 0; }
+.pagination-jump label { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--muted); }
+.pagination-jump input[type="number"] { display: inline-block; width: 76px; margin: 0; padding: 6px 8px; font-size: 12px; color: var(--ink); }
+.pagination-jump button { min-height: 32px; padding: 5px 11px; font-size: 12px; }
+.post-search { display: flex; align-items: center; gap: 10px; padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.post-search select { width: auto; min-width: 96px; margin: 0; padding: 8px 10px; font-size: 12px; }
+.post-search input[type="search"] { flex: 1; margin: 0; padding: 8px 12px; font-size: 13px; }
+.post-search button, .post-search .button { flex-shrink: 0; min-height: 36px; padding: 7px 14px; }
 .post-body { font-size: 15px; line-height: 1.95; margin: 18px 0; overflow-wrap: anywhere; }
 .post-body p { margin: 14px 0; }
 .post-body img { max-width: 100%; height: auto; border-radius: 5px; }
@@ -283,6 +292,8 @@ dialog::backdrop { background: #23351e55; backdrop-filter: blur(3px); }
   .form-actions { flex-wrap: wrap; }
   .option-grid { grid-template-columns: 1fr; }
   .pagination { flex-wrap: wrap; }
+  .post-search { flex-wrap: wrap; }
+  .post-search input[type="search"] { flex: 1 1 180px; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 .run-list article { padding: 20px 0; border-bottom: 1px solid var(--line); }

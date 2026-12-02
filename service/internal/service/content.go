@@ -24,14 +24,24 @@ import (
 	"unicode"
 )
 
+const contentPageSize = 50
+
+type ContentSearch struct {
+	By    string
+	Query string
+}
+
 type SavedContent struct {
-	TID      int64             `json:"tid"`
-	UID      int64             `json:"uid"`
-	Posts    []repository.Post `json:"posts"`
-	Page     int               `json:"page"`
-	Total    int64             `json:"total"`
-	Runs     []repository.Run  `json:"runs"`
-	Timezone string            `json:"-"`
+	TID         int64             `json:"tid"`
+	UID         int64             `json:"uid"`
+	Posts       []repository.Post `json:"posts"`
+	Page        int               `json:"page"`
+	TotalPages  int               `json:"total_pages"`
+	Total       int64             `json:"total"`
+	SearchBy    string            `json:"search_by,omitempty"`
+	SearchQuery string            `json:"search_query,omitempty"`
+	Runs        []repository.Run  `json:"runs"`
+	Timezone    string            `json:"-"`
 }
 
 type ExportInput struct {
@@ -60,7 +70,40 @@ func contentFilter(kind string, id int64) (repository.ContentFilter, error) {
 	}
 	return repository.ContentFilter{}, InvalidInput("请选择主题或用户内容")
 }
-func (m *Monitoring) Content(ctx context.Context, kind string, id int64, page int) (v SavedContent, err error) {
+func applyContentSearch(kind string, filter *repository.ContentFilter, search ContentSearch) (by, query string, err error) {
+	by = strings.TrimSpace(search.By)
+	query = strings.TrimSpace(search.Query)
+	if kind == "users" {
+		if by != "" || query != "" {
+			return "", "", InvalidInput("仅主题内容支持按 UID 或昵称搜索")
+		}
+		return "", "", nil
+	}
+	if by != "" && by != "uid" && by != "author" {
+		return "", "", InvalidInput("搜索方式必须为 uid 或 author")
+	}
+	if query == "" {
+		return by, "", nil
+	}
+	if by == "" {
+		return "", "", InvalidInput("请选择搜索方式（uid 或 author）")
+	}
+	switch by {
+	case "uid":
+		uid, parseErr := strconv.ParseInt(query, 10, 64)
+		if parseErr != nil || uid <= 0 {
+			return "", "", InvalidInput("作者 UID 必须为正整数")
+		}
+		filter.AuthorUIDs = []int64{uid}
+		return "uid", strconv.FormatInt(uid, 10), nil
+	case "author":
+		filter.AuthorName = query
+		return "author", query, nil
+	}
+	return "", "", InvalidInput("搜索方式必须为 uid 或 author")
+}
+
+func (m *Monitoring) Content(ctx context.Context, kind string, id int64, page int, search ContentSearch) (v SavedContent, err error) {
 	ctx, span := logging.Start(ctx, "service.saved_content")
 	defer span.End(&err)
 	filter, err := contentFilter(kind, id)
@@ -70,15 +113,30 @@ func (m *Monitoring) Content(ctx context.Context, kind string, id int64, page in
 	if page < 1 {
 		return v, InvalidInput("页码必须为正整数")
 	}
+	searchBy, searchQuery, err := applyContentSearch(kind, &filter, search)
+	if err != nil {
+		return v, err
+	}
 	v.TID, v.UID, v.Page, v.Timezone = filter.TID, filter.UID, page, m.location.String()
+	if searchQuery != "" {
+		v.SearchBy, v.SearchQuery = searchBy, searchQuery
+	}
 	var maxID int64
 	v.Total, maxID, err = m.store.ContentStats(ctx, filter)
 	if err != nil {
 		return v, err
 	}
-	v.Posts, err = m.store.ContentBatch(ctx, filter, (page-1)*50, 50, maxID)
-	if err != nil {
-		return v, err
+	if v.Total > 0 {
+		v.TotalPages = int((v.Total + contentPageSize - 1) / contentPageSize)
+	}
+	offset := int64(page-1) * contentPageSize
+	if offset < v.Total {
+		v.Posts, err = m.store.ContentBatch(ctx, filter, int(offset), contentPageSize, maxID)
+		if err != nil {
+			return v, err
+		}
+	} else {
+		v.Posts = []repository.Post{}
 	}
 	if filter.TID > 0 {
 		v.Runs, err = m.store.Runs(ctx, id)
