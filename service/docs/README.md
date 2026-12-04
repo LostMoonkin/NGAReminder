@@ -36,6 +36,8 @@ TID/UID 内容的秒级闭区间导出与统一导出悬浮窗见 [Spec16](spec/
 
 资源按 Hash 前两位分目录存储与历史扁平资源迁移见 [Spec24](spec/24-sharded-asset-storage-migration.md)。
 
+管理台方案 3 重设计（悬浮胶囊导航、深浅色三态外观、Bento 概览、右侧监控检查抽屉与卡片流式帖子阅读）见 [Spec25](spec/25-bento-admin-ui.md)。
+
 行为对照见 [Rust / Go 功能与实现差异核验表](plan/rust-go-parity-audit.md)，包含 API 对应、功能内部差异、后期修复迁移情况及本地验证结果。
 
 真实数据迁移的配置、水位及导出核验见 [2026-09-20 迁移实机测试](plan/live-migration-test-2026-09-20.md)。
