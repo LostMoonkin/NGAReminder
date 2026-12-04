@@ -88,3 +88,138 @@ func TestInboxFiltersBeforePaginationAndPreservesReturnContext(t *testing.T) {
 		t.Fatal("inbox return context was not restricted to a local route")
 	}
 }
+
+func TestSpec25BentoAdminUIRoutesAndControls(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.BackgroundEnabled = false
+	router, store := openApp(t, cfg, io.Discard)
+	ctx := context.Background()
+
+	tidWatch := repository.Watch{
+		Kind: "tid", TID: 1001, Title: "冬季硬件装机楼", Label: "硬件跟踪",
+		InitMode: "full", IntervalSeconds: 180, State: "ready", BaselineComplete: true, CursorFloor: 12,
+	}
+	if err := store.SaveWatch(ctx, &tidWatch); err != nil {
+		t.Fatal(err)
+	}
+	uidWatch := repository.Watch{
+		Kind: "uid", UID: 2001, Title: "观测者", Label: "用户关注",
+		IntervalSeconds: 300, State: "ready", Paused: true, BaselineComplete: true,
+	}
+	if err := store.SaveWatch(ctx, &uidWatch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.InsertPosts(ctx, []repository.Post{
+		{TID: 1001, Key: "main", PID: 10, Floor: 0, Kind: "main", Author: "楼主", AuthorUID: 6001, Subject: "主楼标题", Body: "主楼正文"},
+		{TID: 1001, Key: "pid:11", PID: 11, Floor: 1, Kind: "reply", Author: "回复者", AuthorUID: 2001, Body: "一楼回复"},
+		{TID: 1001, Key: "pid:12", PID: 12, Floor: 1, ParentFloor: 1, ParentKey: "pid:11", Kind: "comment", Author: "楼主", AuthorUID: 6001, Body: "楼中楼评论"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.MatchEvent(ctx, 2, tidWatch); err != nil {
+		t.Fatal(err)
+	}
+
+	// 验证静态资源包含方案 3 与现代 Web 关键样式和脚本。
+	cssResp := request(t, router, "GET", "/admin/static/admin.css", "")
+	expectStatus(t, cssResp, 200)
+	for _, token := range []string{"color-scheme: light dark", "light-dark(", "dialog.inspector", "position-area: block-end", "@media (forced-colors: active)"} {
+		if !strings.Contains(cssResp.Body.String(), token) {
+			t.Errorf("admin.css missing %q", token)
+		}
+	}
+	jsResp := request(t, router, "GET", "/admin/static/admin.js", "")
+	expectStatus(t, jsResp, 200)
+	for _, token := range []string{"nga-admin-color-scheme", "watch-inspector", "data-quick-uid", "closedBy"} {
+		if !strings.Contains(jsResp.Body.String(), token) {
+			t.Errorf("admin.js missing %q", token)
+		}
+	}
+
+	// 验证全部管理台路由可正常渲染且共享胶囊导航与外观三态 Popover。
+	routes := []string{
+		"/admin",
+		"/admin/watches",
+		"/admin/watches/new?kind=tid",
+		"/admin/watches/new?kind=uid",
+		fmt.Sprintf("/admin/watches/%d", tidWatch.ID),
+		fmt.Sprintf("/admin/watches/%d", uidWatch.ID),
+		"/admin/library",
+		"/admin/users",
+		"/admin/threads/1001",
+		"/admin/users/2001",
+		"/admin/exports",
+		"/admin/inbox",
+		"/admin/inbox?filter=unread",
+		"/admin/inbox?filter=delivery",
+		"/admin/inbox?filter=alerts",
+		"/admin/notifications",
+		"/admin/channels",
+		"/admin/settings",
+		"/admin/renewal",
+		"/admin/bot",
+		"/admin/resources",
+		"/admin/settings/runtime",
+	}
+	sharedMarkers := []string{
+		`<meta name="color-scheme" content="light dark">`,
+		`id="theme-popover"`,
+		`data-theme-radio`,
+		`href="/admin"`,
+		`href="/admin/watches"`,
+		`href="/admin/library"`,
+		`href="/admin/inbox"`,
+		`href="/admin/channels"`,
+		`href="/admin/settings"`,
+		`id="confirmation"`,
+		`closedby="any"`,
+	}
+	for _, route := range routes {
+		resp := request(t, router, "GET", route, "")
+		expectStatus(t, resp, 200)
+		body := resp.Body.String()
+		for _, marker := range sharedMarkers {
+			if !strings.Contains(body, marker) {
+				t.Errorf("route %s missing shared marker %q", route, marker)
+			}
+		}
+	}
+
+	// 验证概览 Bento 拼图与右侧检查抽屉。
+	overview := request(t, router, "GET", "/admin", "").Body.String()
+	for _, marker := range []string{
+		`bento-hero`,
+		`id="watch-inspector"`,
+		`data-open-inspector`,
+		`data-watch-posts-url="/admin/threads/1001"`,
+		`data-watch-posts-url="/admin/users/2001"`,
+	} {
+		if !strings.Contains(overview, marker) {
+			t.Errorf("/admin missing %q", marker)
+		}
+	}
+
+	// 验证帖子卡片流主楼/楼中楼区分与快捷 UID 搜索。
+	threadPage := request(t, router, "GET", "/admin/threads/1001", "").Body.String()
+	for _, marker := range []string{`class="post is-main"`, `class="post is-comment"`, `data-quick-uid="6001"`, `data-quick-uid="2001"`} {
+		if !strings.Contains(threadPage, marker) {
+			t.Errorf("/admin/threads/1001 missing %q", marker)
+		}
+	}
+	userPage := request(t, router, "GET", "/admin/users/2001", "").Body.String()
+	if strings.Contains(userPage, "data-quick-uid") {
+		t.Error("/admin/users/2001 should not render thread-only quick UID filter button")
+	}
+
+	// 验证错误页同样使用新外壳。
+	problem := request(t, router, "GET", "/admin/watches/999999", "")
+	expectStatus(t, problem, 404)
+	if !strings.Contains(problem.Body.String(), `id="theme-popover"`) || !strings.Contains(problem.Body.String(), "操作未完成") {
+		t.Error("problem page did not render expected layout")
+	}
+
+	// 验证抽屉关联的暂停/恢复/删除 POST 路由可正常执行。
+	expectStatus(t, send(t, router, "POST", fmt.Sprintf("/admin/watches/%d/pause", tidWatch.ID), "", nil), 303)
+	expectStatus(t, send(t, router, "POST", fmt.Sprintf("/admin/watches/%d/resume", tidWatch.ID), "", nil), 303)
+	expectStatus(t, send(t, router, "POST", fmt.Sprintf("/admin/watches/%d/delete", uidWatch.ID), "", nil), 303)
+}
