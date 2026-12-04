@@ -15,16 +15,20 @@
   --accent-l: #4338ca;
   --accent-d: #818cf8;
   --accent-hover-l: #3730a3;
-  --accent-hover-d: #6366f1;
+  --accent-hover-d: #a5b4fc;
   --accent-ink-l: #ffffff;
   --accent-ink-d: #0c0e1c;
   --accent-soft-l: #e9e8ff;
   --accent-soft-d: #232650;
+  --hero-start-l: #4338ca;
+  --hero-start-d: #312e81;
+  --hero-end-l: #292282;
+  --hero-end-d: #17153b;
   --ok-l: #047857;
   --ok-d: #34d399;
   --ok-soft-l: #dcfce7;
   --ok-soft-d: #112d25;
-  --amber-l: #a16207;
+  --amber-l: #92400e;
   --amber-d: #fbbf24;
   --amber-soft-l: #fef3c7;
   --amber-soft-d: #31250e;
@@ -47,6 +51,8 @@
   --accent-hover: var(--accent-hover-l);
   --accent-ink: var(--accent-ink-l);
   --accent-soft: var(--accent-soft-l);
+  --hero-start: var(--hero-start-l);
+  --hero-end: var(--hero-end-l);
   --green: var(--ok-l);
   --green-soft: var(--ok-soft-l);
   --amber: var(--amber-l);
@@ -67,6 +73,8 @@
     --accent-hover: var(--accent-hover-d);
     --accent-ink: var(--accent-ink-d);
     --accent-soft: var(--accent-soft-d);
+    --hero-start: var(--hero-start-d);
+    --hero-end: var(--hero-end-d);
     --green: var(--ok-d);
     --green-soft: var(--ok-soft-d);
     --amber: var(--amber-d);
@@ -88,6 +96,8 @@
     --accent-hover: light-dark(var(--accent-hover-l), var(--accent-hover-d));
     --accent-ink: light-dark(var(--accent-ink-l), var(--accent-ink-d));
     --accent-soft: light-dark(var(--accent-soft-l), var(--accent-soft-d));
+    --hero-start: light-dark(var(--hero-start-l), var(--hero-start-d));
+    --hero-end: light-dark(var(--hero-end-l), var(--hero-end-d));
     --green: light-dark(var(--ok-l), var(--ok-d));
     --green-soft: light-dark(var(--ok-soft-l), var(--ok-soft-d));
     --amber: light-dark(var(--amber-l), var(--amber-d));
@@ -172,7 +182,7 @@ html.js .no-js-only { display: none !important; }
   inline-size: 30px;
   block-size: 30px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), color-mix(in oklab, var(--accent), #06b6d4 40%));
+  background: linear-gradient(135deg, var(--hero-start), var(--hero-end));
   color: #ffffff;
   font-size: 14px;
   font-weight: 800;
@@ -224,6 +234,7 @@ html.js .no-js-only { display: none !important; }
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.06);
 }
 .circle-button:hover:not(:disabled) { background: var(--paper-2); color: var(--accent); border-color: var(--accent); }
+[popovertarget="theme-popover"] { anchor-name: --theme-anchor; }
 .header-cta { min-block-size: 38px; padding-inline: 14px; }
 
 /* 外观三态 Popover（遵循 viewport-aware-dropdowns 规范） */
@@ -252,6 +263,7 @@ html.js .no-js-only { display: none !important; }
 }
 @supports (position-area: block-end) {
   [popover].theme-popover {
+    position-anchor: --theme-anchor;
     inset: auto;
     margin: 8px 0 0;
     position-area: block-end span-inline-start;
@@ -323,14 +335,14 @@ main.narrow { max-inline-size: 920px; }
 .span-7 { grid-column: span 7; }
 .span-5 { grid-column: span 5; }
 .bento-hero {
-  background: linear-gradient(140deg, var(--accent), color-mix(in oklab, var(--accent), #1e1b4b 45%));
+  background: linear-gradient(140deg, var(--hero-start), var(--hero-end));
   color: #ffffff;
   border-color: transparent;
   justify-content: space-between;
   gap: 18px;
 }
-.bento-hero .eyebrow { color: rgb(255 255 255 / 0.8); }
-.bento-hero .muted { color: rgb(255 255 255 / 0.84); margin-block-start: 8px; }
+.bento-hero .eyebrow { color: rgb(255 255 255 / 0.88); }
+.bento-hero .muted { color: rgb(255 255 255 / 0.9); margin-block-start: 8px; }
 .board-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -496,6 +508,8 @@ button, .button {
   white-space: nowrap;
 }
 button:hover:not(:disabled), .button:hover { background: var(--accent-hover); color: var(--accent-ink); text-decoration: none; }
+.segments button:hover:not(:disabled) { background: var(--paper-2); color: var(--ink); }
+.segments button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 .secondary { background: var(--paper); color: var(--ink); border-color: var(--line); }
 .secondary:hover:not(:disabled) { background: var(--paper-2); color: var(--accent); border-color: var(--accent); }
 .danger { background: var(--paper); color: var(--red); border-color: color-mix(in oklab, var(--red), transparent 55%); }
@@ -548,6 +562,7 @@ button:hover:not(:disabled), .button:hover { background: var(--accent-hover); co
   overflow-wrap: anywhere;
 }
 .notice p { margin: 0; }
+p.notice { display: block; }
 .notice .text-link { margin-inline-start: auto; flex-shrink: 0; color: inherit; }
 .notice.neutral {
   color: var(--muted);
@@ -695,7 +710,7 @@ tbody tr:last-child td, tbody tr:last-child th { border-block-end: 0; }
   .table-wrapper table, .table-wrapper thead, .table-wrapper tbody, .table-wrapper tr, .table-wrapper td { display: block; }
   .table-wrapper thead { display: none; }
   .table-wrapper tbody tr { padding: 12px 14px; border-block-end: 1px solid var(--line); }
-  .table-wrapper tbody td { border: 0; padding: 4px 0; min-inline-size: 0; max-inline-size: none; }
+  .table-wrapper tbody td:not(.empty) { border: 0; padding: 4px 0; min-inline-size: 0; max-inline-size: none; }
   .table-wrapper tbody td[data-label]::before { content: attr(data-label) "："; color: var(--muted); font-weight: 600; }
 }
 
@@ -921,6 +936,7 @@ dialog.inspector::backdrop {
 .settings-content .card > h2 { margin-block-end: 14px; }
 .settings-content .card > p { font-size: 13.5px; line-height: 1.75; }
 .card > p.notice { margin-block-start: 14px; }
+.card > .post { margin-block-start: 14px; background: var(--bg); }
 
 /* 响应式断点 */
 @media (max-width: 1120px) {
@@ -953,6 +969,11 @@ dialog.inspector::backdrop {
   .reader-heading { padding: 16px 18px; }
   .toolbar .search-box { order: 3; max-inline-size: none; inline-size: 100%; }
   .toolbar > .button:last-child { margin-inline-start: 0; }
+  .notice { align-items: flex-start; flex-wrap: wrap; gap: 9px; padding: 13px; }
+  .notice p { flex: 1; min-inline-size: 150px; }
+  .notice .text-link { margin-inline-start: 27px; }
+  .activity-row { flex-wrap: wrap; gap: 6px; }
+  .activity-row time { text-align: start; }
   .page-footer { flex-direction: column; gap: 8px; }
   .page-footer details { text-align: start; }
   dl { grid-template-columns: 112px minmax(0, 1fr); font-size: 12.5px; }

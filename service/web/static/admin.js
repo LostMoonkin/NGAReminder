@@ -23,8 +23,8 @@ const getStoredScheme = () => {
     return null;
   }
 };
-const syncThemeRadios = () => {
-  const stored = getStoredScheme();
+const syncThemeRadios = override => {
+  const stored = override !== undefined ? override : getStoredScheme();
   const sysLabel = getSystemScheme() === 'dark' ? '深色' : '浅色';
   document.querySelectorAll('[data-theme-radio]').forEach(radio => {
     radio.checked = (radio.value === 'system' && !stored) || radio.value === stored;
@@ -34,15 +34,16 @@ const syncThemeRadios = () => {
   });
 };
 const applyScheme = value => {
+  const normalized = value === 'light' || value === 'dark' ? value : null;
   const meta = one('meta[name="color-scheme"]');
-  if (meta) meta.content = value === 'light' || value === 'dark' ? value : 'light dark';
+  if (meta) meta.content = normalized || 'light dark';
   try {
-    if (value === 'light' || value === 'dark') localStorage.setItem(THEME_KEY, value);
+    if (normalized) localStorage.setItem(THEME_KEY, normalized);
     else localStorage.removeItem(THEME_KEY);
   } catch {
     // 禁用存储时保持当页生效
   }
-  syncThemeRadios();
+  syncThemeRadios(normalized);
 };
 document.addEventListener('change', event => {
   const radio = event.target.closest('[data-theme-radio]');
@@ -55,7 +56,7 @@ window.addEventListener('storage', event => {
   if (meta) meta.content = getStoredScheme() || 'light dark';
   syncThemeRadios();
 });
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeRadios);
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => syncThemeRadios());
 syncThemeRadios();
 
 /* ---------- 原生 <dialog> 轻点关闭与退场动画回退 ---------- */
@@ -357,7 +358,8 @@ if (one('[data-auto-refresh]')) {
   setInterval(() => {
     const editing = document.activeElement?.matches('input,textarea,select,[contenteditable]') ||
       location.hash === '#configuration';
-    const overlayOpen = Boolean(confirmation?.open || inspector?.open || exportDialog?.open);
+    const themeOpen = Boolean(one('#theme-popover')?.matches?.(':popover-open'));
+    const overlayOpen = Boolean(confirmation?.open || inspector?.open || exportDialog?.open || themeOpen);
     if (!dirty && !editing && !document.hidden && !overlayOpen) location.reload();
   }, 5000);
 }
