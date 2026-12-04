@@ -3,7 +3,7 @@
 <header class="page-heading"><div><p class="eyebrow">WORKSPACE SETTINGS</p><h1>设置 · 资源维护</h1><p class="muted">管理连接与运行环境，让提醒稳定发生。</p></div></header>
 <div class="settings-layout">{{template "settings-nav" .}}<div class="settings-content">
 <section class="card"><form method="post" action="/admin/resources"><label>下载资源<select name="download_enabled"><option value="false" {{if not .Data.Settings.DownloadEnabled}}selected{{end}}>关闭，仅保留远程地址</option><option value="true" {{if .Data.Settings.DownloadEnabled}}selected{{end}}>开启</option></select></label><button>保存</button></form><p>仅下载认可 NGA 站点的图片与附件，单文件上限 {{bytesize .Settings.MaxDownloadBytes}}。单个失败不影响正文。内容、资源目录及 SQLite 应一同备份。</p></section>
-<section class="card"><h2>只读扫描</h2><p>SQLite 占用 {{bytesize .Data.DatabaseBytes}}；assets 共 {{.Data.AssetsCount}} 个文件，占用 {{bytesize .Data.AssetsBytes}}。</p><p>可处理的缺失资源 {{len .Data.Missing}} 项；已确认 404 {{.Data.NotFoundCount}} 项；已忽略 {{.Data.IgnoredCount}} 项；无引用元数据 {{len .Data.Unreferenced}} 项；无引用文件 {{len .Data.Files}} 个；临时文件 {{len .Data.Temporary}} 个。</p>
+<section class="card"><h2>只读扫描</h2><p>SQLite 占用 {{bytesize .Data.DatabaseBytes}}；assets 共 {{.Data.AssetsCount}} 个文件，占用 {{bytesize .Data.AssetsBytes}}。</p><p>可处理的缺失资源 {{len .Data.Missing}} 项；已确认 404 {{.Data.NotFoundCount}} 项；已忽略 {{.Data.IgnoredCount}} 项；待迁移历史扁平资源 {{.Data.LegacyFlatCount}} 项；无引用元数据 {{len .Data.Unreferenced}} 项；无引用文件 {{len .Data.Files}} 个；临时文件 {{len .Data.Temporary}} 个。</p>
 <details data-resource-selection><summary>缺失资源（{{len .Data.Missing}}）</summary>
 {{if .Data.Missing}}<form method="post" action="/admin/resources/redownload">
 <div class="actions compact resource-actions"><button type="button" class="secondary" data-select-all>全选</button><button type="button" class="secondary" data-invert-selection>反选</button><button type="submit" data-require-selection data-unavailable="{{if .Data.Settings.DownloadEnabled}}false{{else}}true{{end}}" {{if not .Data.Settings.DownloadEnabled}}disabled{{end}}>重新下载所选</button><button type="submit" class="secondary" formaction="/admin/resources/ignore" data-require-selection data-unavailable="false">忽略所选</button></div>
@@ -12,5 +12,8 @@
 <p>重新下载需要已开启资源下载；404 和已忽略项只计数，不再自动或手动重试。</p>
 <details><summary>无引用与临时文件</summary>{{range .Data.Files}}<p>{{.Path}} · {{bytesize .Size}} · {{when .Modified}}</p>{{end}}{{range .Data.Temporary}}<p>{{.Path}} · {{bytesize .Size}} · {{when .Modified}}</p>{{end}}</details>
 <form method="post" action="/admin/resources/cleanup"><label><input style="width:auto" type="checkbox" name="confirm" value="true" required>我已查看扫描结果，确认清理超过 24 小时的无引用普通文件及临时文件。</label><button class="danger">确认清理</button></form><p>提交时重新扫描；仍被正文引用的文件、符号链接和较新文件均保留。不会删除正文。</p></section>
+<section class="card"><h2>历史资源目录迁移</h2><p>当前待迁移的历史扁平资源 {{.Data.LegacyFlatCount}} 项。新下载的资源已统一按内容 SHA-256 前两位分目录保存；点击迁移会将根目录中的历史资源文件移入对应子目录并同步更新数据库路径。</p>
+<form method="post" action="/admin/resources/migrate"><button type="submit" {{if eq .Data.LegacyFlatCount 0}}disabled{{end}}>按 Hash 前两位迁移历史资源</button></form>
+<p class="muted small">迁移过程幂等，不会删除正文；目标分片已存在不同内容文件时会自动跳过并保留原文件。</p></section>
 
 </div></div>{{template "footer" .}}</main></body></html>{{end}}

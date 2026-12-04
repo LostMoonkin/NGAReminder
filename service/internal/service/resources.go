@@ -10,6 +10,7 @@ import (
 	"ngareminder/service/internal/logging"
 	"ngareminder/service/internal/repository"
 	"os"
+	"sort"
 	"sync"
 	"time"
 )
@@ -27,12 +28,18 @@ type ResourceScan struct {
 	AssetsCount     int64                       `json:"assets_count"`
 	NotFoundCount   int64                       `json:"not_found_count"`
 	IgnoredCount    int64                       `json:"ignored_count"`
+	LegacyFlatCount int64                       `json:"legacy_flat_count"`
 	Settings        repository.ResourceSettings `json:"settings"`
 	Missing         []repository.Resource       `json:"missing"`
 	Unreferenced    []repository.Resource       `json:"unreferenced"`
 	Files           []infrastructure.AssetFile  `json:"unreferenced_files"`
 	Temporary       []infrastructure.AssetFile  `json:"temporary_files"`
 	ReferencedFiles map[string]bool             `json:"-"`
+}
+type ResourceMigrationResult struct {
+	MigratedFiles  int `json:"migrated_files"`
+	UpdatedRecords int `json:"updated_records"`
+	Skipped        int `json:"skipped"`
 }
 
 func (m *Monitoring) Resources() *Resources { return m.resources }
@@ -165,6 +172,15 @@ func (r *Resources) scan(ctx context.Context) (v ResourceScan, err error) {
 			v.Temporary = append(v.Temporary, file)
 		} else {
 			v.Files = append(v.Files, file)
+		}
+	}
+	for _, item := range records {
+		if infrastructure.IsFlatAssetPath(item.Path) {
+			if exists[item.Path] {
+				v.LegacyFlatCount++
+			} else if sharded, ok := infrastructure.ShardedAssetPath(item.Path); ok && exists[sharded] {
+				v.LegacyFlatCount++
+			}
 		}
 	}
 	for _, url := range urls {
@@ -300,6 +316,77 @@ func (r *Resources) Cleanup(ctx context.Context, confirmed bool) (count int, err
 	}
 	zerolog.Ctx(ctx).Info().Int("removed", count).Msg("Unreferenced resource cleanup completed")
 	return count, nil
+}
+func (r *Resources) MigrateLegacy(ctx context.Context) (result ResourceMigrationResult, err error) {
+	ctx, span := logging.Start(ctx, "service.migrate_legacy_resources")
+	defer span.End(&err)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(r.monitor.ctx, cancel)
+	defer stop()
+	r.work.Lock()
+	defer r.work.Unlock()
+	records, err := r.monitor.store.Resources(ctx)
+	if err != nil {
+		return result, err
+	}
+	groups := map[string][]repository.Resource{}
+	for _, item := range records {
+		if infrastructure.IsFlatAssetPath(item.Path) {
+			groups[item.Path] = append(groups[item.Path], item)
+		}
+	}
+	paths := make([]string, 0, len(groups))
+	for oldPath := range groups {
+		paths = append(paths, oldPath)
+	}
+	sort.Strings(paths)
+	for _, oldPath := range paths {
+		if err = ctx.Err(); err != nil {
+			return result, logging.WithStack(err)
+		}
+		items := groups[oldPath]
+		sample := items[0]
+		step, moveErr := r.files.MigrateFlat(ctx, oldPath, sample.MIME, sample.URL, sample.OriginalName)
+		if moveErr != nil {
+			logging.Error(ctx, moveErr, "Legacy resource migration failed; skipping file", zerolog.WarnLevel)
+			result.Skipped += len(items)
+			continue
+		}
+		if step.Skipped {
+			if step.Conflict {
+				zerolog.Ctx(ctx).Warn().Str("legacy_path", oldPath).Int("record_count", len(items)).Msg("Legacy resource target exists with different content; skipping")
+			}
+			result.Skipped += len(items)
+			continue
+		}
+		writeCtx, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		updated, updateErr := r.monitor.store.UpdateResourcePath(writeCtx, oldPath, step.TargetPath)
+		if updateErr != nil {
+			if step.Moved {
+				if rollbackErr := r.files.RollbackFlatMove(writeCtx, step.TargetPath, oldPath); rollbackErr != nil {
+					logging.Error(ctx, rollbackErr, "Rollback moved legacy resource failed", zerolog.ErrorLevel)
+				}
+			}
+			done()
+			return result, updateErr
+		}
+		result.UpdatedRecords += int(updated)
+		if step.Moved {
+			result.MigratedFiles++
+		}
+		if step.NeedCleanOld {
+			removed, cleanErr := r.files.RemoveFlatDuplicate(writeCtx, oldPath)
+			if cleanErr != nil {
+				logging.Error(ctx, cleanErr, "Remove duplicate legacy resource failed", zerolog.WarnLevel)
+			} else if removed {
+				result.MigratedFiles++
+			}
+		}
+		done()
+	}
+	zerolog.Ctx(ctx).Info().Int("migrated_files", result.MigratedFiles).Int("updated_records", result.UpdatedRecords).Int("skipped", result.Skipped).Msg("Legacy resource migration completed")
+	return result, nil
 }
 func (r *Resources) Open(ctx context.Context, name string) (file *os.File, err error) {
 	ctx, span := logging.Start(ctx, "service.open_resource")

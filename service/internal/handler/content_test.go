@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,6 +88,12 @@ func TestContentExportAndResourceMaintenance(t *testing.T) {
 	if err != nil || resource.Path == "" {
 		t.Fatal("supported image did not download", err)
 	}
+	parts := strings.Split(resource.Path, "/")
+	if len(parts) != 2 || len(parts[0]) != 2 || !strings.HasPrefix(parts[1], parts[0]) {
+		t.Fatalf("downloaded asset did not use 2-char hash shard directory: %q", resource.Path)
+	}
+	expectStatus(t, request(t, router, "GET", "/admin/assets/"+resource.Path, ""), 200)
+	expectStatus(t, send(t, router, "GET", "/api/v1/assets/"+resource.Path, cfg.APIToken, nil), 200)
 	pending, err := store.Resource(ctx, missingURL)
 	if err != nil || pending.HTTPStatus != 0 || pending.Path != "" {
 		t.Fatal("unselected resource was downloaded", pending, err)
@@ -1001,4 +1009,246 @@ func TestSavedPostPaginationAndAuthorSearch(t *testing.T) {
 	expectStatus(t, request(t, router, "GET", "/admin/users/2001?q=2001", ""), 400)
 	expectStatus(t, send(t, router, "GET", "/api/v1/users/2001/posts?search_by=author&q=%E8%80%81%E7%8E%8B", cfg.APIToken, nil), 400)
 	expectStatus(t, send(t, router, "GET", "/api/v1/users/2001/posts?q=%20", cfg.APIToken, nil), 400)
+}
+
+func TestLegacyResourceMigration(t *testing.T) {
+	cfg := testConfig(t)
+	router, store, _ := openAppWithTransport(t, cfg, io.Discard, exportNoNetwork{t})
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	shaHex := func(data []byte) string {
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:])
+	}
+
+	singleData := []byte("single-legacy-image")
+	singleHash := shaHex(singleData)
+	singleFlat := singleHash + ".png"
+	singleSharded := singleHash[:2] + "/" + singleFlat
+
+	sharedData := []byte("shared-legacy-image")
+	sharedHash := shaHex(sharedData)
+	sharedFlat := sharedHash + ".jpg"
+	sharedSharded := sharedHash[:2] + "/" + sharedFlat
+
+	customData := []byte("custom-flat-name-image")
+	customHash := shaHex(customData)
+	customFlat := "legacy-photo.PNG"
+	customSharded := customHash[:2] + "/" + customHash + ".png"
+
+	dupData := []byte("duplicate-already-sharded")
+	dupHash := shaHex(dupData)
+	dupFlat := dupHash + ".webp"
+	dupSharded := dupHash[:2] + "/" + dupFlat
+
+	resumedData := []byte("resumed-sharded-file")
+	resumedHash := shaHex(resumedData)
+	resumedFlat := resumedHash + ".gif"
+	resumedSharded := resumedHash[:2] + "/" + resumedFlat
+
+	missingHash := strings.Repeat("e", 64)
+	missingFlat := missingHash + ".png"
+
+	conflictHash := strings.Repeat("f", 64)
+	conflictFlat := conflictHash + ".png"
+	conflictSharded := conflictHash[:2] + "/" + conflictFlat
+
+	// Prepare disk files.
+	writeAsset := func(rel string, data []byte) {
+		t.Helper()
+		full := filepath.Join(cfg.AssetsPath, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeAsset(singleFlat, singleData)
+	writeAsset(sharedFlat, sharedData)
+	writeAsset(customFlat, customData)
+	writeAsset(dupFlat, dupData)
+	writeAsset(dupSharded, dupData)
+	writeAsset(resumedSharded, resumedData)
+	writeAsset(conflictFlat, []byte("legacy-conflict-source"))
+	writeAsset(conflictSharded, []byte("existing-different-target"))
+	writeAsset("untracked-orphan.bin", []byte("orphan"))
+
+	singleURL := "https://img.nga.cn/single.png"
+	sharedURL1 := "https://img.nga.cn/shared-1.jpg"
+	sharedURL2 := "https://img.nga.cn/shared-2.jpg"
+	customURL := "https://img.nga.cn/custom.png"
+	dupURL := "https://img.nga.cn/dup.webp"
+	resumedURL := "https://img.nga.cn/resumed.gif"
+	missingURL := "https://img.nga.cn/missing.png"
+	conflictURL := "https://img.nga.cn/conflict.png"
+
+	post := repository.Post{
+		TID: 3001, Key: "main", PID: 0, Kind: "main", Floor: 0, AuthorUID: 4001, Author: "tester", Subject: "Legacy Migration",
+		Body: fmt.Sprintf("[img]%s[/img] [img]%s[/img] [img]%s[/img] [img]%s[/img] [img]%s[/img] [img]%s[/img] [img]%s[/img]",
+			singleURL, sharedURL1, sharedURL2, customURL, dupURL, resumedURL, missingURL),
+		Resources:   []string{singleURL, sharedURL1, sharedURL2, customURL, dupURL, resumedURL, missingURL},
+		PublishedAt: &now,
+	}
+	if _, err := store.InsertPosts(ctx, []repository.Post{post}); err != nil {
+		t.Fatal(err)
+	}
+	for _, res := range []repository.Resource{
+		{URL: singleURL, Path: singleFlat, MIME: "image/png", Size: int64(len(singleData))},
+		{URL: sharedURL1, Path: sharedFlat, MIME: "image/jpeg", Size: int64(len(sharedData))},
+		{URL: sharedURL2, Path: sharedFlat, MIME: "image/jpeg", Size: int64(len(sharedData))},
+		{URL: customURL, Path: customFlat, MIME: "image/png", Size: int64(len(customData))},
+		{URL: dupURL, Path: dupFlat, MIME: "image/webp", Size: int64(len(dupData))},
+		{URL: resumedURL, Path: resumedFlat, MIME: "image/gif", Size: int64(len(resumedData))},
+		{URL: missingURL, Path: missingFlat, MIME: "image/png", Size: 10},
+		{URL: conflictURL, Path: conflictFlat, MIME: "image/png", Size: 22},
+	} {
+		item := res
+		if err := store.SaveResource(ctx, &item); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Scan reports 7 migratable records (single, shared x2, custom, dup, resumed, conflict); missingFlat is excluded.
+	apiScanResp := send(t, router, "GET", "/api/v1/resources", cfg.APIToken, nil)
+	expectStatus(t, apiScanResp, 200)
+	var scanData struct {
+		LegacyFlatCount int64 `json:"legacy_flat_count"`
+		Missing         []any `json:"missing"`
+	}
+	if err := json.Unmarshal(apiScanResp.Body.Bytes(), &scanData); err != nil {
+		t.Fatal(err)
+	}
+	if scanData.LegacyFlatCount != 7 {
+		t.Fatalf("legacy_flat_count = %d, want 7", scanData.LegacyFlatCount)
+	}
+
+	pageResp := request(t, router, "GET", "/admin/resources", "")
+	expectStatus(t, pageResp, 200)
+	pageHTML := pageResp.Body.String()
+	if !strings.Contains(pageHTML, "待迁移历史扁平资源 7 项") || !strings.Contains(pageHTML, `action="/admin/resources/migrate"`) || strings.Contains(pageHTML, `disabled>按 Hash 前两位迁移历史资源`) {
+		t.Fatal("admin resources page did not render active legacy migration button and count")
+	}
+
+	// API migration requires Bearer token.
+	expectStatus(t, send(t, router, "POST", "/api/v1/resources/migrate", "", nil), 401)
+
+	// Run migration via API.
+	migrateResp := send(t, router, "POST", "/api/v1/resources/migrate", cfg.APIToken, nil)
+	expectStatus(t, migrateResp, 200)
+	var result service.ResourceMigrationResult
+	if err := json.Unmarshal(migrateResp.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	// MigratedFiles: single(moved) + shared(moved) + custom(moved) + dup(duplicate removed) = 4.
+	// UpdatedRecords: single + shared1 + shared2 + custom + dup + resumed = 6.
+	// Skipped: missing(1) + conflict(1) = 2.
+	if result.MigratedFiles != 4 || result.UpdatedRecords != 6 || result.Skipped != 2 {
+		t.Fatalf("unexpected migration result: %+v, want {MigratedFiles:4 UpdatedRecords:6 Skipped:2}", result)
+	}
+
+	// Verify DB paths and disk files.
+	wantDB := map[string]string{
+		singleURL:   singleSharded,
+		sharedURL1:  sharedSharded,
+		sharedURL2:  sharedSharded,
+		customURL:   customSharded,
+		dupURL:      dupSharded,
+		resumedURL:  resumedSharded,
+		missingURL:  missingFlat,
+		conflictURL: conflictFlat,
+	}
+	for u, wantPath := range wantDB {
+		got, err := store.Resource(ctx, u)
+		if err != nil || got.Path != wantPath {
+			t.Fatalf("resource %s path = %q, err=%v; want %q", u, got.Path, err, wantPath)
+		}
+	}
+	for _, removedFlat := range []string{singleFlat, sharedFlat, customFlat, dupFlat} {
+		if _, err := os.Stat(filepath.Join(cfg.AssetsPath, removedFlat)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("migrated flat file still exists: %s (err=%v)", removedFlat, err)
+		}
+	}
+	// Conflict target must not be overwritten, conflict source and untracked orphan must remain intact.
+	if got, err := os.ReadFile(filepath.Join(cfg.AssetsPath, filepath.FromSlash(conflictSharded))); err != nil || string(got) != "existing-different-target" {
+		t.Fatalf("conflict target was altered: %q, err=%v", string(got), err)
+	}
+	if got, err := os.ReadFile(filepath.Join(cfg.AssetsPath, conflictFlat)); err != nil || string(got) != "legacy-conflict-source" {
+		t.Fatalf("conflict source was altered: %q, err=%v", string(got), err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.AssetsPath, "untracked-orphan.bin")); err != nil {
+		t.Fatalf("untracked orphan file was unexpectedly moved or deleted: %v", err)
+	}
+
+	// Verify migrated assets are served via HTTP and packaged cleanly in ZIP export.
+	for _, sharded := range []string{singleSharded, sharedSharded, customSharded, dupSharded, resumedSharded} {
+		expectStatus(t, request(t, router, "GET", "/admin/assets/"+sharded, ""), 200)
+		expectStatus(t, send(t, router, "GET", "/api/v1/assets/"+sharded, cfg.APIToken, nil), 200)
+	}
+	zipResp := send(t, router, "GET", "/api/v1/exports/threads/3001?format=zip", cfg.APIToken, nil)
+	expectStatus(t, zipResp, 200)
+	archive, err := zip.NewReader(bytes.NewReader(zipResp.Body.Bytes()), int64(zipResp.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := map[string]bool{}
+	var mdBody string
+	for _, entry := range archive.File {
+		entries[entry.Name] = true
+		if entry.Name == "content.md" {
+			rc, _ := entry.Open()
+			raw, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			mdBody = string(raw)
+		} else if strings.HasPrefix(entry.Name, "assets/") {
+			rel := strings.TrimPrefix(entry.Name, "assets/")
+			parts := strings.Split(rel, "/")
+			if len(parts) != 2 || len(parts[0]) != 2 {
+				t.Fatalf("ZIP asset entry is not sharded: %s", entry.Name)
+			}
+		}
+	}
+	for _, sharded := range []string{singleSharded, sharedSharded, customSharded, dupSharded, resumedSharded} {
+		if !entries["assets/"+sharded] || !strings.Contains(mdBody, "assets/"+sharded) {
+			t.Fatalf("ZIP missing migrated asset or Markdown link for %s", sharded)
+		}
+	}
+
+	// Resolve conflict by aligning target content and trigger migration via admin HTML form.
+	writeAsset(conflictSharded, []byte("legacy-conflict-source"))
+	formResp := send(t, router, "POST", "/admin/resources/migrate", "", url.Values{})
+	expectStatus(t, formResp, 303)
+	if loc := formResp.Header().Get("Location"); loc != "/admin/resources" {
+		t.Fatalf("admin migrate redirect = %q, want /admin/resources", loc)
+	}
+	gotConflict, err := store.Resource(ctx, conflictURL)
+	if err != nil || gotConflict.Path != conflictSharded {
+		t.Fatalf("conflict resource was not migrated after resolving target: %+v, err=%v", gotConflict, err)
+	}
+
+	// After all migratable flat records are done, legacy_flat_count is 0, button is disabled, and API is idempotent.
+	apiScanResp = send(t, router, "GET", "/api/v1/resources", cfg.APIToken, nil)
+	expectStatus(t, apiScanResp, 200)
+	if err := json.Unmarshal(apiScanResp.Body.Bytes(), &scanData); err != nil {
+		t.Fatal(err)
+	}
+	if scanData.LegacyFlatCount != 0 {
+		t.Fatalf("legacy_flat_count after migration = %d, want 0", scanData.LegacyFlatCount)
+	}
+	pageResp = request(t, router, "GET", "/admin/resources", "")
+	expectStatus(t, pageResp, 200)
+	if !strings.Contains(pageResp.Body.String(), "disabled>按 Hash 前两位迁移历史资源") {
+		t.Fatal("admin migration button should be disabled when legacy_flat_count is 0")
+	}
+	idemResp := send(t, router, "POST", "/api/v1/resources/migrate", cfg.APIToken, nil)
+	expectStatus(t, idemResp, 200)
+	var idemResult service.ResourceMigrationResult
+	if err := json.Unmarshal(idemResp.Body.Bytes(), &idemResult); err != nil {
+		t.Fatal(err)
+	}
+	if idemResult.MigratedFiles != 0 || idemResult.UpdatedRecords != 0 || idemResult.Skipped != 1 {
+		// Only missingFlat remains in DB as flat path and is skipped.
+		t.Fatalf("unexpected idempotent migration result: %+v", idemResult)
+	}
 }

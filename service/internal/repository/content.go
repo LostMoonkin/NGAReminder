@@ -196,6 +196,12 @@ func (s *Store) SaveResource(ctx context.Context, v *Resource) (err error) {
 	defer span.End(&err)
 	return logging.Wrap(s.db.WithContext(ctx).Save(v).Error, "save resource metadata")
 }
+func (s *Store) UpdateResourcePath(ctx context.Context, oldPath, newPath string) (updated int64, err error) {
+	ctx, span := logging.Start(ctx, "repository.update_resource_path")
+	defer span.End(&err)
+	result := s.db.WithContext(ctx).Model(&Resource{}).Where("path = ?", oldPath).Update("path", newPath)
+	return result.RowsAffected, logging.Wrap(result.Error, "update resource path")
+}
 func (s *Store) IgnoreResources(ctx context.Context, urls []string) (err error) {
 	ctx, span := logging.Start(ctx, "repository.ignore_resources")
 	defer span.End(&err)

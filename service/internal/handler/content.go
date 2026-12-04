@@ -34,6 +34,7 @@ func (h *Handler) contentRoutes(router *gin.Engine) {
 		group.POST("/resources", h.saveResourceSettings)
 		group.POST("/resources/redownload", h.redownloadResources)
 		group.POST("/resources/ignore", h.ignoreResources)
+		group.POST("/resources/migrate", h.migrateResources)
 		group.POST("/resources/cleanup", h.cleanupResources)
 		group.GET("/assets/*name", h.asset)
 	}
@@ -340,6 +341,17 @@ func (h *Handler) cleanupResources(c *gin.Context) {
 		return
 	}
 	h.respond(c, 200, gin.H{"removed": count}, "/admin/resources")
+}
+func (h *Handler) migrateResources(c *gin.Context) {
+	if !h.longResponse(c) {
+		return
+	}
+	result, err := h.monitor.Resources().MigrateLegacy(c.Request.Context())
+	if err != nil {
+		h.problem(c, err)
+		return
+	}
+	h.respond(c, 200, result, "/admin/resources")
 }
 func (h *Handler) asset(c *gin.Context) {
 	file, err := h.monitor.Resources().Open(c.Request.Context(), strings.TrimPrefix(c.Param("name"), "/"))
