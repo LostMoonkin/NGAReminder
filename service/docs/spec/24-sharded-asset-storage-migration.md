@@ -47,5 +47,5 @@
 - 新下载的资源保存在 `<assets_root>/<hash[:2]>/<hash>.<ext>`，数据库记录相同相对路径；通过 `/admin/assets/*name`、`/api/v1/assets/*name` 可正常下载，ZIP 导出内文件与 `content.md` 链接一致。
 - 存在历史扁平资源（含单文件、多 URL 共享同一文件、目标分片已存在同内容文件）时，资源扫描准确统计 `legacy_flat_count` 并在管理页展示；磁盘文件缺失的扁平记录不计入 `legacy_flat_count`。
 - 通过管理页表单或 `POST /api/v1/resources/migrate` 执行迁移后，文件移入 `<hash[:2]>/` 子目录，关联数据库记录同步更新，冗余根目录文件被清理，重新扫描后 `legacy_flat_count` 为 0，且迁移后的资源可通过资源接口和 ZIP 导出正常读取。
-- 目标分片路径存在不同内容文件时，迁移拒绝覆写并保留原文件与原数据库记录，且在结果中计为跳过；无待迁移项时重复调用迁移幂等返回 200 且各项计数为 0。
+- 目标分片路径存在不同内容文件时，迁移拒绝覆写并保留原文件与原数据库记录，且在结果中计为跳过；无待迁移项时重复调用迁移幂等返回 200，`migrated_files` 与 `updated_records` 为 0 且不修改数据（库中仍保留的磁盘缺失扁平记录计入 `skipped`）。
 - 已有资源下载、扫描、404/忽略、清理与导出行为保持通过；`gofmt` 检查、`CGO_ENABLED=0 go build ./...`、`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go test -count=1 -timeout=30s ./...` 和 `git diff --check` 通过。
