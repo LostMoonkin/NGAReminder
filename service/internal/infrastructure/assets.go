@@ -76,12 +76,11 @@ func ShardedAssetPath(flatPath string) (string, bool) {
 	return stem[:2] + "/" + flatPath, true
 }
 
-func cleanAssetExtension(filename string) string {
+func sanitizeAssetExtension(filename string) (ext string, hasOriginal bool) {
 	original := strings.TrimPrefix(path.Ext(filename), ".")
 	if original == "" {
-		return ""
+		return "", false
 	}
-	ext := ""
 	for _, c := range original {
 		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
 			ext += string(c)
@@ -90,10 +89,7 @@ func cleanAssetExtension(filename string) string {
 			break
 		}
 	}
-	if ext == "" {
-		return "bin"
-	}
-	return ext
+	return ext, true
 }
 
 func resolveAssetExtension(mime string, source ...string) string {
@@ -104,7 +100,11 @@ func resolveAssetExtension(mime string, source ...string) string {
 			if len(source) > 1 && source[1] != "" {
 				filename = source[1]
 			}
-			ext = cleanAssetExtension(filename)
+			var hasOriginal bool
+			ext, hasOriginal = sanitizeAssetExtension(filename)
+			if hasOriginal && ext == "" {
+				ext = "bin"
+			}
 		}
 	}
 	if ext == "" {
@@ -179,7 +179,10 @@ func (a *Assets) Save(ctx context.Context, data []byte, mime string, source ...s
 	if err = ctx.Err(); err != nil {
 		return "", logging.WithStack(err)
 	}
-	return name, logging.Wrap(root.Rename(temp, name), "publish resource file")
+	if err = root.Rename(temp, name); err != nil {
+		return "", logging.Wrap(err, "publish resource file")
+	}
+	return name, nil
 }
 
 func hashAssetFile(ctx context.Context, root *os.Root, name string) (string, error) {
@@ -290,7 +293,7 @@ func (a *Assets) MigrateFlat(ctx context.Context, oldPath, mime string, source .
 		if hashErr != nil {
 			return step, hashErr
 		}
-		ext := cleanAssetExtension(oldPath)
+		ext, _ := sanitizeAssetExtension(oldPath)
 		if ext != "" {
 			ext = "." + strings.ToLower(ext)
 		} else {

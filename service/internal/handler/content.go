@@ -370,7 +370,7 @@ func (h *Handler) asset(c *gin.Context) {
 	http.ServeContent(c.Writer, c.Request, info.Name(), info.ModTime(), file)
 }
 
-// 批量导出/资源补下载不受普通响应的 30 秒写入期限截断，仍随客户端断开取消。
+// 批量导出/资源补下载/历史资源迁移不受普通响应的 30 秒写入期限截断，仍随客户端断开取消。
 func (h *Handler) longResponse(c *gin.Context) bool {
 	err := http.NewResponseController(c.Writer).SetWriteDeadline(time.Time{})
 	if err != nil && !errors.Is(err, http.ErrNotSupported) {

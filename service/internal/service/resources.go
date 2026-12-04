@@ -349,6 +349,9 @@ func (r *Resources) MigrateLegacy(ctx context.Context) (result ResourceMigration
 		sample := items[0]
 		step, moveErr := r.files.MigrateFlat(ctx, oldPath, sample.MIME, sample.URL, sample.OriginalName)
 		if moveErr != nil {
+			if ctx.Err() != nil {
+				return result, moveErr
+			}
 			logging.Error(ctx, moveErr, "Legacy resource migration failed; skipping file", zerolog.WarnLevel)
 			result.Skipped += len(items)
 			continue

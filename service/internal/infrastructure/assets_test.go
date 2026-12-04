@@ -65,6 +65,26 @@ func TestAssetsSaveShardedLayout(t *testing.T) {
 	if _, err = assets.Save(ctx, otherData, "image/png", "https://img.nga.cn/bad.png"); err == nil {
 		t.Fatal("Save accepted a symlink shard directory")
 	}
+
+	// Regular file occupying shard directory name must be rejected.
+	fileBlockedData := []byte("file-occupied-shard-target")
+	fileBlockedHash := hex.EncodeToString(sha256.New().Sum(nil))
+	for i := 0; i < 100; i++ {
+		cand := []byte(strings.Repeat("z", i+1) + "-file-shard")
+		sum := sha256.Sum256(cand)
+		h := hex.EncodeToString(sum[:])
+		if h[:2] != hash[:2] && h[:2] != otherHash[:2] {
+			fileBlockedData = cand
+			fileBlockedHash = h
+			break
+		}
+	}
+	if err = os.WriteFile(filepath.Join(dir, fileBlockedHash[:2]), []byte("not-a-dir"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = assets.Save(ctx, fileBlockedData, "image/png", "https://img.nga.cn/file-blocked.png"); err == nil {
+		t.Fatal("Save accepted a regular file as shard directory")
+	}
 }
 
 func TestAssetsMigrateFlatCases(t *testing.T) {
@@ -198,5 +218,30 @@ func TestAssetsMigrateFlatCases(t *testing.T) {
 	}
 	if _, err := assets.MigrateFlat(ctx, "symlink.png", "image/png"); err == nil {
 		t.Fatal("MigrateFlat accepted a symlink source file")
+	}
+
+	// 8. Non-standard filenames without valid extension fall back to MIME.
+	noExtData := []byte("no-ext-legacy-image")
+	noExtSum := sha256.Sum256(noExtData)
+	noExtHash := hex.EncodeToString(noExtSum[:])
+	noExtWant := noExtHash[:2] + "/" + noExtHash + ".jpg"
+	if err := os.WriteFile(filepath.Join(dir, "legacy-no-ext"), noExtData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	step, err = assets.MigrateFlat(ctx, "legacy-no-ext", "image/jpeg")
+	if err != nil || !step.Moved || step.TargetPath != noExtWant {
+		t.Fatalf("no-ext MIME fallback MigrateFlat = %+v, err=%v; want %s", step, err, noExtWant)
+	}
+
+	specialExtData := []byte("special-ext-legacy-image")
+	specialExtSum := sha256.Sum256(specialExtData)
+	specialExtHash := hex.EncodeToString(specialExtSum[:])
+	specialExtWant := specialExtHash[:2] + "/" + specialExtHash + ".png"
+	if err := os.WriteFile(filepath.Join(dir, "legacy.---"), specialExtData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	step, err = assets.MigrateFlat(ctx, "legacy.---", "image/png")
+	if err != nil || !step.Moved || step.TargetPath != specialExtWant {
+		t.Fatalf("special-ext MIME fallback MigrateFlat = %+v, err=%v; want %s", step, err, specialExtWant)
 	}
 }
