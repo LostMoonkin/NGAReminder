@@ -34,6 +34,8 @@ TID/UID 内容的秒级闭区间导出与统一导出悬浮窗见 [Spec16](spec/
 
 已保存帖子分页跳转（按页数/首末页）与主题内按 UID/昵称精确搜索见 [Spec23](spec/23-saved-post-navigation-and-search.md)。
 
+资源按 Hash 前两位分目录存储与历史扁平资源迁移见 [Spec24](spec/24-sharded-asset-storage-migration.md)。
+
 行为对照见 [Rust / Go 功能与实现差异核验表](plan/rust-go-parity-audit.md)，包含 API 对应、功能内部差异、后期修复迁移情况及本地验证结果。
 
 真实数据迁移的配置、水位及导出核验见 [2026-09-20 迁移实机测试](plan/live-migration-test-2026-09-20.md)。
