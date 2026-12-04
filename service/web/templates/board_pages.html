@@ -1,18 +1,45 @@
 {{define "admin"}}<!doctype html>
 <html lang="zh-CN"><head>{{template "head" .}}</head><body>{{template "nav" .}}<main id="main">
-  <section class="board-hero">
-    <div><p class="eyebrow">YOUR PERSONAL WATCHLIST</p><h1>让关注，有条不紊。</h1><p class="muted">在一个工作台，照看你的所有 NGA 动态。</p></div>
-    <div class="board-stats"><div><strong>{{len .Data.Watches}}</strong><span>个监控目标</span></div><div><strong>{{.PostCount}}</strong><span>条已保存内容</span></div><div><strong>{{len .Data.Threads}}</strong><span>个已存主题</span></div></div>
+  <section class="bento overview-bento">
+    <div class="bento-tile bento-hero span-7">
+      <div>
+        <p class="eyebrow">YOUR PERSONAL WATCHLIST</p>
+        <h1>让关注，有条不紊。</h1>
+        <p class="muted">在一个流光工作台，照看你的所有 NGA 主题、用户动态与本地归档。</p>
+      </div>
+      <div class="board-stats">
+        <div><strong>{{len .Data.Watches}}</strong><span>个监控目标</span></div>
+        <div><strong>{{.PostCount}}</strong><span>条已保存内容</span></div>
+        <div><strong>{{len .Data.Threads}}</strong><span>个已存主题</span></div>
+      </div>
+    </div>
+    <section class="bento-tile span-5">
+      <div class="section-heading"><h2>运行状态</h2><a href="/admin/settings" class="text-link">设置 {{template "icon" "arrow"}}</a></div>
+      <div class="status-rows">
+        <div class="list-row"><span class="muted">NGA 账号</span><span class="badge {{if ne .Data.Account.Status "valid"}}amber{{end}}">{{status .Data.Account.Status}}</span></div>
+        <div class="list-row"><span class="muted">后台任务</span><span class="badge {{if not .Settings.BackgroundEnabled}}gray{{end}}">{{if .Settings.BackgroundEnabled}}已启用{{else}}已关闭{{end}}</span></div>
+        <div class="list-row"><span class="muted">本地数据库</span><span class="badge">SQLite 可用</span></div>
+        <div class="list-row"><span class="muted">调度时区</span><strong class="mono">{{.Settings.Timezone}}</strong></div>
+      </div>
+    </section>
   </section>
   {{template "background-notice" .Settings}}
   {{if ne .Data.Account.Status "valid"}}<div class="notice">{{template "icon" "key"}}<p>NGA 账号：{{status .Data.Account.Status}}。采集需要有效凭据。</p><a href="/admin/settings" class="text-link">检查账号 {{template "icon" "arrow"}}</a></div>{{end}}
   {{template "board" .}}
-  <div class="grid overview-bottom">
-    <section class="card"><div class="section-heading"><h2>最近采集结果</h2><a href="/admin/watches" class="text-link">管理监控 {{template "icon" "arrow"}}</a></div><p class="muted small">各监控的最新结果，按运行时间显示最近 5 项。</p>
-      {{range .RecentRuns}}<div class="activity-row"><div><a href="/admin/watches/{{.WatchID}}#runs">监控 #{{.WatchID}}</a><p class="small muted">{{status .Source}} · {{status .Status}} · 新增 {{.Saved}} 条</p></div><time class="small muted">{{when .FinishedAt}}</time></div>{{else}}<div class="empty">尚未运行。采集完成后，可在这里查看最新结果。</div>{{end}}
+  <div class="bento overview-bottom">
+    <section class="bento-tile span-7">
+      <div class="section-heading"><h2>最近采集结果</h2><a href="/admin/watches" class="text-link">管理监控 {{template "icon" "arrow"}}</a></div>
+      <p class="muted small">各监控的最新结果，按运行时间显示最近 5 项。</p>
+      {{range .RecentRuns}}<div class="activity-row"><div><a href="/admin/watches/{{.WatchID}}#runs">监控 #{{.WatchID}}</a><p class="small muted">{{status .Source}} · {{status .Status}} · 新增 {{.Saved}} 条</p></div><time class="small muted mono">{{when .FinishedAt}}</time></div>{{else}}<div class="empty">尚未运行。采集完成后，可在这里查看最新结果。</div>{{end}}
     </section>
-    <section class="card"><div class="section-heading"><h2>运行状态</h2><a href="/admin/settings" class="text-link">设置 {{template "icon" "arrow"}}</a></div>
-      <dl><dt>NGA 账号</dt><dd>{{status .Data.Account.Status}}</dd><dt>后台任务</dt><dd>{{if .Settings.BackgroundEnabled}}已启用{{else}}已关闭{{end}}</dd><dt>本地数据库</dt><dd><span class="badge">SQLite 可用</span></dd><dt>调度时区</dt><dd>{{.Settings.Timezone}}</dd></dl>
+    <section class="bento-tile span-5">
+      <div class="section-heading"><h2>快捷入口</h2><a href="/admin/library" class="text-link">内容库 {{template "icon" "arrow"}}</a></div>
+      <div class="quick-links">
+        <a class="list-row" href="/admin/library"><span>已保存主题（{{len .Data.Threads}}）</span>{{template "icon" "arrow"}}</a>
+        <a class="list-row" href="/admin/exports"><span>异步导出任务</span>{{template "icon" "arrow"}}</a>
+        <a class="list-row" href="/admin/inbox?filter=unread"><span>收件箱未读消息</span>{{template "icon" "arrow"}}</a>
+        <a class="list-row" href="/admin/resources"><span>资源维护与分片迁移</span>{{template "icon" "arrow"}}</a>
+      </div>
     </section>
   </div>
   {{template "footer" .}}
@@ -20,12 +47,12 @@
 
 {{define "watches"}}<!doctype html>
 <html lang="zh-CN"><head>{{template "head" .}}</head><body>{{template "nav" .}}<main id="main">
-<header class="page-heading"><div><p class="eyebrow">WATCHLIST</p><h1>监控管理</h1><p class="muted">管理关注的主题与用户，安排每一次采集。</p></div></header>
+<header class="page-heading"><div><p class="eyebrow">WATCHLIST</p><h1>监控管理</h1><p class="muted">管理关注的主题与用户，安排每一次采集；点击卡片右上检视按钮可在右侧快速查看。</p></div></header>
 {{template "background-notice" .Settings}}{{template "board" .}}{{template "footer" .}}
 </main></body></html>{{end}}
 
 {{define "board"}}
-<section data-filter-group>
+<section data-filter-group class="board-section">
   <div class="toolbar">
     <div class="segments js-only" aria-label="筛选监控类型"><button type="button" data-filter="all" aria-pressed="true">全部 <span>{{len .Data.Watches}}</span></button><button type="button" data-filter="tid" aria-pressed="false">主题</button><button type="button" data-filter="uid" aria-pressed="false">用户</button></div>
     <label class="search-box js-only">{{template "icon" "search"}}<input type="search" data-search aria-label="搜索监控名称或 ID" placeholder="搜索名称、TID 或 UID"></label>
@@ -34,9 +61,32 @@
   <p class="small muted filter-result js-only" data-filter-result aria-live="polite"></p>
   <div class="kanban">
   {{range .Columns}}<section class="board-column {{.Key}}">
-    <h2 class="board-column-title"><span><i class="status-dot"></i>{{.Title}}</span><span data-column-count>{{len .Watches}}</span></h2>
-    {{range .Watches}}<article class="watch-tile" data-filter-item data-kind="{{.Kind}}" data-search-text="{{.Title}} {{.Label}} {{.TID}} {{.UID}}">
-      <div class="tile-top"><span class="target-icon {{.Kind}}">{{if eq .Kind "uid"}}{{template "icon" "user"}}{{else}}{{template "icon" "thread"}}{{end}}</span><span class="mono muted">{{if eq .Kind "uid"}}UID {{.UID}}{{else}}TID {{.TID}}{{end}}</span></div>
+    <h2 class="board-column-title"><span><i class="status-dot" aria-hidden="true"></i>{{.Title}}</span><span class="mono" data-column-count>{{len .Watches}}</span></h2>
+    {{range .Watches}}<article class="watch-tile"
+      data-filter-item
+      data-kind="{{.Kind}}"
+      data-search-text="{{.Title}} {{.Label}} {{.TID}} {{.UID}}"
+      data-watch-id="{{.ID}}"
+      data-watch-target="{{if eq .Kind "uid"}}UID {{.UID}}{{else}}TID {{.TID}}{{end}}"
+      data-watch-title="{{watchTitle .}}"
+      data-watch-label="{{.Label}}"
+      data-watch-interval="基础间隔 {{.IntervalSeconds}} 秒"
+      data-watch-status="{{if .Paused}}已暂停{{else if ne .State "ready"}}{{status .State}}{{else if and .LastRun (eq .LastRun.Status "running")}}采集中{{else if .NoFetch}}免拉取中{{if .NoFetchUntil}} · 至 {{when .NoFetchUntil}}{{end}}{{else}}{{if .BaselineComplete}}待采集{{else}}待初始化{{end}}{{end}}"
+      data-watch-tone="{{if .Paused}}gray{{else if or (ne .State "ready") .NoFetch}}amber{{else}}ok{{end}}"
+      data-watch-watermark="{{if .BaselineComplete}}{{if eq .Kind "tid"}}水位 {{.CursorFloor}} 楼{{else}}基线已完成{{end}}{{else}}待初始化{{end}}"
+      data-watch-next="{{if .Paused}}恢复后继续采集{{else if ne .State "ready"}}请先处理账号凭据{{else if .NoFetch}}{{if .NoFetchUntil}}下次采集不早于 {{when .NoFetchUntil}}{{else}}每周全天免拉取{{end}}{{else if .NextRunAt}}下次 {{when .NextRunAt}}{{else}}等待调度{{end}}"
+      data-watch-last="{{with .LastRun}}{{status .Status}} · 新增 {{.Saved}} 条{{else}}尚未运行{{end}}"
+      data-watch-paused="{{if .Paused}}true{{else}}false{{end}}"
+      data-watch-can-run="{{if or (not $.Settings.BackgroundEnabled) .Paused (ne .State "ready")}}false{{else}}{{with .LastRun}}{{if eq .Status "running"}}false{{else}}true{{end}}{{else}}true{{end}}{{end}}"
+      data-watch-detail-url="/admin/watches/{{.ID}}"
+      data-watch-posts-url="{{if eq .Kind "uid"}}/admin/users/{{.UID}}{{else}}/admin/threads/{{.TID}}{{end}}">
+      <div class="tile-top">
+        <div class="tile-id">
+          <span class="target-icon {{.Kind}}">{{if eq .Kind "uid"}}{{template "icon" "user"}}{{else}}{{template "icon" "thread"}}{{end}}</span>
+          <span class="mono muted">{{if eq .Kind "uid"}}UID {{.UID}}{{else}}TID {{.TID}}{{end}}</span>
+        </div>
+        <button type="button" class="icon-button js-only" data-open-inspector title="右侧快速查看" aria-label="快速查看 {{watchTitle .}}">{{template "icon" "inspect"}}</button>
+      </div>
       <h3><a href="/admin/watches/{{.ID}}">{{watchTitle .}}</a></h3>
       <p class="muted small">{{if .Label}}{{.Label}} · {{end}}基础间隔 {{.IntervalSeconds}} 秒</p>
       <div class="tile-state">{{template "watch-status" .}}</div>
@@ -51,6 +101,38 @@
   </section>{{end}}
   </div>
 </section>
+<dialog id="watch-inspector" class="inspector" closedby="any" aria-labelledby="inspector-title">
+  <div class="inspector-inner">
+    <div class="dialog-header">
+      <div>
+        <p class="mono small muted" data-ins-target></p>
+        <h2 id="inspector-title" data-ins-title>监控详情</h2>
+      </div>
+      <button type="button" class="icon-button" data-close-inspector aria-label="关闭抽屉">{{template "icon" "close"}}</button>
+    </div>
+    <div class="inspector-badges">
+      <span class="badge" data-ins-status></span>
+      <span class="badge gray" data-ins-label hidden></span>
+    </div>
+    <div class="inspector-meta">
+      <div class="list-row"><span class="muted">当前水位</span><strong class="mono" data-ins-watermark></strong></div>
+      <div class="list-row"><span class="muted">采集频率</span><span data-ins-interval></span></div>
+      <div class="list-row"><span class="muted">下次计划</span><span data-ins-next></span></div>
+      <div class="list-row"><span class="muted">最近运行</span><span data-ins-last></span></div>
+    </div>
+    <div class="inspector-foot">
+      <div class="inspector-links">
+        <a class="button secondary" data-ins-posts href="/admin/library">浏览已保存帖子 {{template "icon" "arrow"}}</a>
+        <a class="button secondary" data-ins-detail href="/admin/watches">完整配置与记录 {{template "icon" "arrow"}}</a>
+      </div>
+      <div class="inspector-actions">
+        <form method="post" data-ins-run-form><button type="submit" data-ins-run-btn>{{template "icon" "play"}}手动运行一次</button></form>
+        <form method="post" data-ins-toggle-form><button type="submit" class="secondary" data-ins-toggle-btn>暂停监控</button></form>
+        <form method="post" data-ins-delete-form data-confirm="删除这项监控？后续采集将停止，已保存帖子继续保留在内容库中。"><button type="submit" class="danger">删除</button></form>
+      </div>
+    </div>
+  </div>
+</dialog>
 {{end}}
 
 {{define "watch-status"}}

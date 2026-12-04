@@ -1,7 +1,8 @@
 {{define "head"}}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="light dark">
+<script>try{var s=localStorage.getItem("nga-admin-color-scheme");if(s==="light"||s==="dark")document.querySelector('meta[name="color-scheme"]').content=s}catch(e){}</script>
 <title>{{.Title}} · NGA Reminder</title>
 <link rel="stylesheet" href="/admin/static/admin.css">
 <script src="/admin/static/admin.js" defer></script>
@@ -11,7 +12,7 @@
 <a class="skip-link" href="#main">跳转至主要内容</a>
 {{template "icons"}}
 <header class="topbar">
-  <a class="brand" href="/admin"><span class="brand-logo">N</span><span>NGA Reminder<small>KEEP WHAT MATTERS</small></span></a>
+  <a class="brand" href="/admin"><span class="brand-logo" aria-hidden="true">N</span><span>NGA Reminder<small>BENTO WORKSPACE</small></span></a>
   <nav class="main-nav" aria-label="主导航">
     <a href="/admin" {{if eq .Nav "overview"}}aria-current="page"{{end}}>{{template "icon" "overview"}}运行概览</a>
     <a href="/admin/watches" {{if eq .Nav "watches"}}aria-current="page"{{end}}>{{template "icon" "monitor"}}监控管理</a>
@@ -20,9 +21,20 @@
     <a href="/admin/channels" {{if eq .Nav "channels"}}aria-current="page"{{end}}>{{template "icon" "channel"}}通知渠道</a>
     <a href="/admin/settings" {{if eq .Nav "settings"}}aria-current="page"{{end}}>{{template "icon" "settings"}}设置</a>
   </nav>
-  <span class="workspace-label">个人工作空间</span>
+  <div class="header-tools">
+    <button type="button" class="circle-button js-only" popovertarget="theme-popover" aria-label="外观设置" title="切换浅色 / 深色外观">{{template "icon" "theme"}}</button>
+    <div id="theme-popover" popover="auto" class="theme-popover">
+      <p class="theme-popover-title">界面外观</p>
+      <div class="theme-options" role="radiogroup" aria-label="外观模式选择">
+        <label class="theme-option"><input type="radio" name="admin-theme" value="system" data-theme-radio><span data-system-scheme-label>跟随系统</span></label>
+        <label class="theme-option"><input type="radio" name="admin-theme" value="light" data-theme-radio><span>浅色 · 云雾</span></label>
+        <label class="theme-option"><input type="radio" name="admin-theme" value="dark" data-theme-radio><span>深色 · 夜空</span></label>
+      </div>
+    </div>
+    <a class="button header-cta" href="/admin/watches/new">{{template "icon" "plus"}}新建监控</a>
+  </div>
 </header>
-<dialog id="confirmation" aria-labelledby="confirmation-title">
+<dialog id="confirmation" class="modal" closedby="any" aria-labelledby="confirmation-title">
   <div class="dialog-header"><h2 id="confirmation-title">确认操作</h2><button type="button" class="icon-button" data-close-confirm aria-label="关闭">{{template "icon" "close"}}</button></div>
   <p data-confirm-message></p>
   <div class="form-actions"><button type="button" class="secondary" data-close-confirm>取消</button><button type="button" class="danger" data-confirm-submit>确认继续</button></div>
@@ -50,12 +62,12 @@
 {{define "icon"}}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-{{.}}"></use></svg>{{end}}
 {{define "icons"}}
 <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
-<symbol id="icon-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
-<symbol id="icon-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M6 12l3-4 4 5 4-5 1 1"/></symbol>
-<symbol id="icon-library" viewBox="0 0 24 24"><path d="M3 4h5v16H3zm7 0h5v16h-5zm7 1 3-1 3 15-3 1Z"/></symbol>
+<symbol id="icon-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></symbol>
+<symbol id="icon-monitor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12 18 6"/></symbol>
+<symbol id="icon-library" viewBox="0 0 24 24"><path d="M4 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H4Z"/><path d="M20 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7Z"/></symbol>
 <symbol id="icon-inbox" viewBox="0 0 24 24"><path d="m4 4-2 10v6h20v-6L20 4ZM2 14h6l2 3h4l2-3h6"/></symbol>
 <symbol id="icon-channel" viewBox="0 0 24 24"><path d="M12 3v5M3 6l6 4m6 0 6-4M7 15l-4 6m14-6 4 6"/><circle cx="12" cy="12" r="4"/></symbol>
-<symbol id="icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
+<symbol id="icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l-2-2"/></symbol>
 <symbol id="icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></symbol>
 <symbol id="icon-thread" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h5"/></symbol>
 <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -70,5 +82,7 @@
 <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></symbol>
 <symbol id="icon-play" viewBox="0 0 24 24"><path d="m8 4 12 8-12 8Z"/></symbol>
 <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+<symbol id="icon-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></symbol>
+<symbol id="icon-inspect" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
 </svg>
 {{end}}
