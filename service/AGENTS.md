@@ -39,23 +39,22 @@
 
 ## 调用链与日志
 
-- 统一使用 zerolog 结构化日志，默认 `info`。HTTP 请求、Bot 事件、定时任务和启动流程各有 `trace_id`。
+- 统一使用 zerolog 结构化日志，支持通过 `log_level` / `NGA_REMINDER_LOG_LEVEL` 配置（默认 `info`，可选 `debug`/`info`/`warn`/`error`）。HTTP 请求、Bot 事件、定时任务和启动流程各有 `trace_id`。
 - 后台轮询的只读检查保持静默（含 repository/SQL 日志）；实际开始业务或变更状态时再建立调用链并记录关键参数。检查失败仍在任务边界记录完整错误和 stack trace。
-- 每个实际经过的 handler、service、repository、infrastructure 操作记录开始与结束，包含 `trace_id`、`span_id`、`parent_span_id`、`operation`；结束日志补充结果及耗时，根操作的父 ID 为空。
-- 完整调用链指从入口经过业务层、数据库和外部请求，再到最终结果的实际调用关系。成功和失败都可串联；无需给每个 getter 或纯计算函数打日志。
-- HTTP 响应携带关联 ID。异步任务建立自身的 trace 并记录来源 trace 和业务 ID，使用自己的任务 context；不要沿用已经取消的 HTTP context。
-- Gin 访问日志、GORM 查询日志和外部 HTTP/SDK 请求日志接入同一套关联字段。SQL 使用占位符，记录耗时和行数；HTTP 记录方法、脱敏 URL、状态和耗时。
-- 业务关键处使用 `info` 记录明确选择的参数与结果：如 watch ID、TID/UID、页码、时间范围、初始化模式、触发来源、新增数量、通知渠道 ID、续期阶段和导出数量。
-- `info` 下保留上述链路和关键业务日志，不通过采样丢弃。更细的诊断信息放 `debug`；不新增独立链路采集服务。
-- 凭据、Cookie、Authorization、密码、验证码、绑定码、Bark key、飞书密钥和完整收件地址必须脱敏；不要直接打印整个请求头、body、配置对象或 SQL 实参。
+- `trace_id`、`span_id`、`parent_span_id`、`operation` 跨层在上下文传播，其中 `event=start` 与 `event=end` 过程日志统一在 `debug` 级别输出；开启 `debug` 时可还原从入口经过业务层、数据库和外部请求的完整多层调用链，无需给每个 getter 或纯计算函数打日志。
+- HTTP 响应携带 `X-Request-ID`。异步任务建立自身的 trace 并记录来源 trace 和业务 ID，使用自己的任务 context；不要沿用已经取消的 HTTP context。
+- Gin 访问日志、GORM 查询日志和外部 HTTP/SDK 请求日志接入同一套关联字段。`sql` 日志写入独立 SQL 文件：默认 `info` 下仅记录失败 SQL（`error`，同步到终端）与耗时 ≥ 100ms 的慢查询（`warn`），全量快速 SQL 下沉至 `debug`；外部 HTTP 过程日志下沉至 `debug`，仅记录方法、脱敏 URL、状态和耗时。
+- 业务关键处使用 `info` 记录明确选择的参数与结果摘要：如配置/账号/监控变更、通知投递结果、Bot 指令、续期阶段、导出与资源维护汇总；监控采集在 `info` 仅对手动触发、`saved > 0`、状态变化或失败输出单条摘要，例行无新增的自动运行（`saved == 0`）下沉至 `debug`。正常 `/healthz` 与 `/admin/static/*` 访问同样下沉至 `debug`。
+- `info` 下保留上述关键业务摘要与失败边界，不通过采样丢弃；更细的过程日志和全量 SQL 放 `debug`；不新增独立链路采集服务。
+- 凭据、Cookie、Authorization、密码、验证码、绑定码、Bark key、飞书密钥和完整收件地址必须脱敏（含 `message`、`error`、`causes`、`reason` 字段）；不要直接打印整个请求头、body、配置对象或 SQL 实参。
 
 ## 错误处理
 
 - 错误在项目创建处，或首次进入项目代码的第三方边界，捕获 stack trace。向上返回时补充业务上下文并保留 cause，使用支持 `Unwrap` 的包装和 `errors.Is/As`。
 - 所有被打印的 error，不论日志级别，都包含完整 cause 信息和非空 stack trace；栈包含函数、文件和行号。已有栈向上传递，不替换成日志函数处的栈。
 - 未带栈的第三方错误在接入处补栈并注明捕获位置；panic 的恢复日志保留 panic 值和当时完整栈。不得只写 `request failed` 或单独 `err.Error()`。
-- 同一个向上传播的错误在负责结束该操作的边界打印一次；下层返回错误并记录操作结果。下层若处理错误后继续执行，则在处理处记录，不静默吞错。
-- 错误消息、cause 和栈的字段仍需脱敏，保留排障所需语义。HTTP/Bot 对用户返回可理解的原因和关联 ID，完整内部栈保留在日志中。
+- 同一个向上传播的错误在负责结束该操作的边界打印一次；下层返回错误并记录操作结果。可自动重试或预期内的瞬时告警（如 NGA 2048 繁忙重试、无总数回复列表空 503 分页结束、单资源 404/5xx 下载失败、HTTP 4xx 拒绝）记录无堆栈的结构化 `warn`/`debug`（使用脱敏 `reason` 字段），不打印完整 `stack`。
+- 错误消息、`cause`、`reason` 和栈的字段仍需脱敏，保留排障所需语义；`causes` 去除相邻重复项。HTTP/Bot 对用户返回可理解的原因和关联 ID，完整内部栈保留在日志中。
 - 日志和错误辅助代码集中在一处，保持小而直接。不能仅调用 `.Stack()` 就假定普通 Go error 已有堆栈；参见 [zerolog 错误日志说明](https://github.com/rs/zerolog#error-logging-with-stacktrace)。
 
 ## 数据与后台任务

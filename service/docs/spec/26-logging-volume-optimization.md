@@ -46,9 +46,16 @@
 
 ## Acceptance Criteria
 
-- [ ] `log_level` 支持配置文件与 `NGA_REMINDER_LOG_LEVEL` 覆盖，默认 `info`；非法值导致明确启动失败；管理页与 `/api/v1/settings` 正确展示生效值。
-- [ ] 默认 `info` 下，正常请求与后台采集不输出 `event=start`/`event=end` 日志，不记录耗时 < 100ms 的正常 SQL；`sql-*.log` 仅出现失败 SQL（`error`，同步到终端）与耗时 ≥ 100ms 的慢查询（`warn`）。
-- [ ] 设置 `log_level=debug` 后，恢复完整多层 `start`/`end` 调用链（含 `trace_id`/`span_id`/`parent_span_id`/`operation`）与全量参数化 SQL 记录，后台空 tick 只读检查仍保持静默。
-- [ ] 默认 `info` 下，例行自动采集且 `saved == 0` 的成功运行不刷业务流水账；手动运行、`saved > 0`、状态变更及失败均输出包含关键业务字段和 `trace_id` 的摘要；批量导出与资源迁移不再按条输出高频过程日志。
-- [ ] NGA 繁忙重试、资源下载 404/5xx、HTTP 404/405 等可预期告警不再打印完整 `stack`；真正失败的错误边界与 panic 仍保留完整 `stack`（函数/文件/行号）、脱敏处理及去重后的 `causes`。
-- [ ] 相关文档与规范完成同步；在 `service/` 内执行 `gofmt` 检查、`CGO_ENABLED=0 go build ./...`、`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go test -count=1 -timeout=30s ./...` 与 `git diff --check` 全部通过。
+- [x] `log_level` 支持配置文件与 `NGA_REMINDER_LOG_LEVEL` 覆盖，默认 `info`；非法值导致明确启动失败；管理页与 `/api/v1/settings` 正确展示生效值。
+- [x] 默认 `info` 下，正常请求与后台采集不输出 `event=start`/`event=end` 日志，不记录耗时 < 100ms 的正常 SQL；`sql-*.log` 仅出现失败 SQL（`error`，同步到终端）与耗时 ≥ 100ms 的慢查询（`warn`）。
+- [x] 设置 `log_level=debug` 后，恢复完整多层 `start`/`end` 调用链（含 `trace_id`/`span_id`/`parent_span_id`/`operation`）与全量参数化 SQL 记录，后台空 tick 只读检查仍保持静默。
+- [x] 默认 `info` 下，例行自动采集且 `saved == 0` 的成功运行不刷业务流水账；手动运行、`saved > 0`、状态变更及失败均输出包含关键业务字段和 `trace_id` 的摘要；批量导出与资源迁移不再按条输出高频过程日志。
+- [x] NGA 繁忙重试、资源下载 404/5xx、HTTP 404/405 等可预期告警不再打印完整 `stack`；真正失败的错误边界与 panic 仍保留完整 `stack`（函数/文件/行号）、脱敏处理及去重后的 `causes`。
+- [x] 相关文档与规范完成同步；在 `service/` 内执行 `gofmt` 检查、`CGO_ENABLED=0 go build ./...`、`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go test -count=1 -timeout=30s ./...` 与 `git diff --check` 全部通过。
+
+## Notes
+
+2026-12-05 实现与自测完成：
+
+- 主模块在 `service/` 下执行 `gofmt -l cmd internal web`（无差异）、`CGO_ENABLED=0 go build ./...`、`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go test -count=1 -timeout=30s ./...` 全数通过。
+- 独立迁移模块 `service/tools/pg-migrate` 执行 `CGO_ENABLED=0 go build ./...` 与 `CGO_ENABLED=0 go vet ./...` 通过。

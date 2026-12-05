@@ -58,6 +58,8 @@
 
 界面重设计：[Spec25：管理台方案 3 重设计（流光胶囊 · Bento Workspace）](../spec/25-bento-admin-ui.md)，已完成实现、自测与独立核验。升级为悬浮胶囊导航、浅色/深色/跟随系统三态外观、Bento 拼图概览、监控泳道与右侧检查抽屉、以及独立卡片流式已保存帖子阅读体验，完整保留既有控制台功能与无 JS 可用性。
 
+工程优化：[Spec26：日志分级与体积治理](../spec/26-logging-volume-optimization.md)，已完成实现与自测。新增 `log_level` / `NGA_REMINDER_LOG_LEVEL` 配置（默认 `info`），将 `start`/`end` 过程调用链、常规快速 SQL（< 100ms）、无新增的例行自动采集与高频内部步骤下沉至 `debug`，去除预期内告警堆栈并修复 `causes` 重复输出。
+
 实际切换顺序：**Rust server 停机 → PG 迁移 SQLite → 核验 → Go 服务上线**。Go 制品、迁移工具、部署配置和副本演练在正式停机前准备完成；阶段编号不是停机期间的开发顺序。
 
 ## 本轮的简化边界

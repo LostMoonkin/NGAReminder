@@ -1,6 +1,6 @@
 # 阶段 01：运行基础与日志
 
-文件持久化、按日切分与 SQL 分流的后续行为以 [Spec14](14-daily-file-logging.md) 为准。
+文件持久化、按日切分与 SQL 分流的后续行为以 [Spec14](14-daily-file-logging.md) 为准；日志级别配置与分级过滤的后续行为以 [Spec26](26-logging-volume-optimization.md) 为准。
 
 ## 目标
 

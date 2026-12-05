@@ -38,6 +38,8 @@ TID/UID 内容的秒级闭区间导出与统一导出悬浮窗见 [Spec16](spec/
 
 管理台方案 3 重设计（悬浮胶囊导航、深浅色三态外观、Bento 概览、右侧监控检查抽屉与卡片流式帖子阅读）见 [Spec25](spec/25-bento-admin-ui.md)。
 
+日志分级与体积治理（`log_level` 配置、过程调用链与常规 SQL 下沉 `debug`、可预期告警去堆栈及 `causes` 去重）见 [Spec26](spec/26-logging-volume-optimization.md)。
+
 行为对照见 [Rust / Go 功能与实现差异核验表](plan/rust-go-parity-audit.md)，包含 API 对应、功能内部差异、后期修复迁移情况及本地验证结果。
 
 真实数据迁移的配置、水位及导出核验见 [2026-09-20 迁移实机测试](plan/live-migration-test-2026-09-20.md)。
@@ -166,6 +168,7 @@ docker compose up -d --no-build server
 | `database_path` | `data/nga-reminder.db`，本地持久化 SQLite 文件，不能为 `:memory:` |
 | `assets_path` | `data/assets`，本地资源目录 |
 | `logs_path` | `data/logs`，日志目录；环境变量为 `NGA_REMINDER_LOGS_PATH` |
+| `log_level` | `info`，日志级别（`debug`/`info`/`warn`/`error`）；环境变量为 `NGA_REMINDER_LOG_LEVEL` |
 | `api_token` | 必填，不能全为空白，无最小长度要求；按原值匹配，不裁剪空白 |
 | `encryption_key` | 必填，标准 Base64 编码，解码后为 32 字节，与数据库分开保管 |
 | `timezone` | `Asia/Shanghai`，有效的 IANA 时区 |
@@ -308,13 +311,13 @@ UID 初始化与增量规则：
 
 SQLite 使用 WAL、5 秒 busy timeout 和单连接。数据库通过 `application_id` 标记归属；非空且没有 Go 标记的 SQLite 会被拒绝打开，避免误用旧 Rust 数据库。Go 必须使用独立的数据路径，旧 PG 数据通过 [阶段 09](spec/09-data-migration.md) 显式迁移。
 
-日志默认级别为 info，有效配置加载后服务直接写入 `logs_path`，无需重定向或 Docker `json-file`。普通日志同时输出到 stdout 和 `app-YYYY-MM-DD.log`；SQL 日志只写入 `sql-YYYY-MM-DD.log`，error SQL 也输出到终端。SQL 不混入普通文件，但业务边界仍在普通日志中记录操作失败，可用同一 trace 关联。两类文件与终端均为无颜色的传统文本，格式为 `时间 级别 消息 key=value ...`。启动成功日志中的 `listen_address` 显示实际监听地址和端口。迁移工具的 stderr 日志使用相同格式。一次请求中的操作共用 `trace_id`，每层记录 `span_id`、`parent_span_id`、`operation`、开始和结束；结束记录 `result` 和 `duration_ms`。SQL 记录挂在对应 repository 操作下，使用占位符，不打印实参；HTTP 只记录匹配的路由，不记录 query、请求头或表单内容。
+日志级别由 `log_level`（或 `NGA_REMINDER_LOG_LEVEL`）控制，默认为 `info`，有效配置加载后服务直接写入 `logs_path`，无需重定向或 Docker `json-file`。普通日志同时输出到 stdout 和 `app-YYYY-MM-DD.log`；SQL 日志只写入 `sql-YYYY-MM-DD.log`，error SQL 也输出到终端。`info` 级别下，`sql-*.log` 仅记录失败 SQL（`error`）与耗时 ≥ 100ms 的慢查询（`warn`），常规快速 SQL、各层 `event=start`/`event=end` 过程日志与外部 HTTP 过程日志均下沉至 `debug`；切换为 `log_level=debug` 时还原完整多层调用链与全量 SQL。SQL 不混入普通文件，但业务边界仍在普通日志中记录操作失败，可用同一 trace 关联。两类文件与终端均为无颜色的传统文本，格式为 `时间 级别 消息 key=value ...`。启动成功日志中的 `listen_address` 显示实际监听地址和端口。迁移工具的 stderr 日志使用相同格式。一次请求中的操作共用 `trace_id`，在上下文中传播 `span_id`、`parent_span_id` 与 `operation`；SQL 记录挂在对应 repository 操作下，使用占位符，不打印实参；HTTP 只记录匹配的路由，不记录 query、请求头或表单内容（正常 `/healthz` 与 `/admin/static/*` 下沉至 `debug`）。
 
 日志文件日期和文本时间使用配置的 `timezone`。午夜后第一条日志自动切换日期，同一天重启追加原文件；保留今天及此前 29 个自然日，启动和跨天写入时清理更早的 `app-YYYY-MM-DD.log`、`sql-YYYY-MM-DD.log`，不删除其他文件、目录或符号链接。日志路径不可用时启动失败；运行期间文件写入、切分或清理失败会在 stdio 报错，正常退出关闭文件。配置加载之前的引导日志仅输出到终端。修改 `logs_path` 或时区后重启生效。
 
-异步采集使用独立 trace：运行记录中的 `trace_id` 对应采集，`source_trace_id` 对应触发 HTTP 请求或实际开始业务的调度操作；请求日志也记录 `run_id` 和 `run_trace_id`。后台空 tick 的只读检查不打印日志（含 repository/SQL）；采集、投递、续期过期处理、楼层缺口过期和 Bot 连接变更开始时再记录业务调用链，检查失败仍记录错误详情和 stack trace。NGA HTTP 日志记录脱敏 URL、状态、耗时，采集业务日志记录 watch ID、TID/UID、PID、页码、触发来源、初始化模式、水位和数量，Cookie 不写入日志。
+异步采集使用独立 trace：运行记录中的 `trace_id` 对应采集，`source_trace_id` 对应触发 HTTP 请求或实际开始业务的调度操作；`info` 级别下仅在手动触发、`saved > 0`、状态变更或失败时输出一条包含 watch ID、TID/UID、耗时与结果数量的摘要日志，例行无新增的自动采集（`saved == 0`）下沉至 `debug`。后台空 tick 的只读检查保持静默（含 repository/SQL）；采集、投递、续期过期处理、楼层缺口过期和 Bot 连接变更开始时再按需记录业务摘要与状态变化，检查失败仍记录错误详情和 stack trace。NGA HTTP 日志在 `debug` 记录脱敏 URL、状态、耗时，Cookie 不写入日志。
 
-错误由终止操作的入口记录一次，带 `error`、`causes`、`stack`；栈在错误创建或第三方边界捕获，包含函数、文件和行号。panic 恢复为通用 500 响应，原始栈留在日志中。先对 `message`、`error`、`causes` 中的已知凭据脱敏，再转换成文本，关联 ID、数字及其他字段保持完整；业务代码仍需按 [规范](../AGENTS.md#调用链与日志) 显式选择安全字段。
+错误由终止操作的入口记录一次，带 `error`、`causes`（去除相邻重复项）、`stack`；栈在错误创建或第三方边界捕获，包含函数、文件和行号。预期内告警（如 NGA 繁忙重试、单资源 404/5xx 下载失败、HTTP 4xx 拒绝）仅输出无堆栈的精简结构化日志。panic 恢复为通用 500 响应，原始栈留在日志中。先对 `message`、`error`、`causes`、`reason` 中的已知凭据脱敏，再转换成文本，关联 ID、数字及其他字段保持完整；业务代码仍需按 [规范](../AGENTS.md#调用链与日志) 显式选择安全字段。
 
 ## 开发检查
 

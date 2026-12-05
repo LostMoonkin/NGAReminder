@@ -1,5 +1,7 @@
 # Spec14：日志文件、按日切分与 SQL 分流
 
+日志级别过滤与 `info` 模式下 SQL 慢查询/失败收敛的后续调整以 [Spec26](26-logging-volume-optimization.md) 为准。
+
 ## Goal
 
 服务自行将运行日志保存到本地文件，方便直接查阅和备份，不依赖 Docker `json-file` 或 shell 重定向。
