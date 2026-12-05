@@ -24,7 +24,7 @@ type UserProfile struct {
 func (n *NGA) UserProfile(ctx context.Context, credentials Credentials, uid int64) (profile UserProfile, err error) {
 	ctx, span := logging.Start(ctx, "infrastructure.nga.user_profile")
 	defer span.End(&err)
-	zerolog.Ctx(ctx).Info().Int64("uid", uid).Msg("Fetching NGA user profile")
+	zerolog.Ctx(ctx).Debug().Int64("uid", uid).Msg("Fetching NGA user profile")
 	body, err := n.requestBytes(ctx, http.MethodGet, fmt.Sprintf("/nuke.php?func=ucp&uid=%d", uid), "", credentials.Cookie)
 	if err != nil {
 		return profile, err

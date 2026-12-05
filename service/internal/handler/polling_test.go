@@ -14,9 +14,11 @@ import (
 func TestIdlePollingDoesNotLog(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.BackgroundEnabled = true
+	cfg.LogLevel = "debug"
 	var logs bytes.Buffer
 	_, store, monitor := openAppWithTransport(t, cfg, &logs, fixtureNGA(t))
-	ctx := logging.New(&logs).WithContext(context.Background())
+	debugLevel, _, _ := logging.ParseLevel("debug")
+	ctx := logging.WithLevel(logging.New(&logs).WithContext(context.Background()), debugLevel)
 	now := time.Now().UTC()
 	logs.Reset()
 	for _, poll := range []func(context.Context, time.Time) error{monitor.Tick, monitor.Notifications().Deliver, monitor.Renewal().Expire} {
@@ -78,9 +80,11 @@ func TestIdlePollingDoesNotLog(t *testing.T) {
 func TestPollingLogsStateChanges(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.BackgroundEnabled = true
+	cfg.LogLevel = "debug"
 	var logs bytes.Buffer
 	_, store, monitor := openAppWithTransport(t, cfg, &logs, fixtureNGA(t))
-	ctx := logging.New(&logs).WithContext(context.Background())
+	debugLevel, _, _ := logging.ParseLevel("debug")
+	ctx := logging.WithLevel(logging.New(&logs).WithContext(context.Background()), debugLevel)
 	now := time.Now().UTC()
 	if err := store.SaveRenewal(ctx, &repository.RenewalRequest{ID: "expired", Status: "awaiting_confirmation", ExpiresAt: now}); err != nil {
 		t.Fatal(err)

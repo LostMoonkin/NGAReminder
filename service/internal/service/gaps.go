@@ -217,7 +217,9 @@ func (m *Monitoring) collectGapPages(ctx context.Context, credentials infrastruc
 			return err
 		}
 		*run = next
-		m.resources.Collect(ctx, posts)
+		if len(posts) > 0 {
+			m.resources.Collect(ctx, posts)
+		}
 	}
 	return nil
 }

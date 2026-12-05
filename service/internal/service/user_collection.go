@@ -28,7 +28,8 @@ func (m *Monitoring) userCandidates(ctx context.Context, credentials infrastruct
 		result, e := m.nga.UserPage(ctx, credentials, watch.UID, replies, page)
 		if e != nil {
 			if replies && page > 1 && !hasTotal && errors.Is(e, infrastructure.ErrNGASearchUnavailable) {
-				logging.Error(ctx, e, "NGA reply pagination ended after a successful page with no total count", zerolog.InfoLevel)
+				zerolog.Ctx(ctx).Debug().Int64("watch_id", watch.ID).Int64("uid", watch.UID).Int("page", page).
+					Str("reason", e.Error()).Msg("NGA reply pagination ended after a successful page with no total count")
 				run.Pages++
 				break
 			}
@@ -63,7 +64,7 @@ func (m *Monitoring) userCandidates(ctx context.Context, credentials infrastruct
 			break
 		}
 	}
-	zerolog.Ctx(ctx).Info().Int64("watch_id", watch.ID).Int64("uid", watch.UID).Bool("replies", replies).
+	zerolog.Ctx(ctx).Debug().Int64("watch_id", watch.ID).Int64("uid", watch.UID).Bool("replies", replies).
 		Int64("cursor_timestamp", cursor.Timestamp).Int64("cursor_id", cursor.ID).Int("candidates", len(candidates)).Msg("User list collected")
 	return candidates, cursor, nil
 }

@@ -67,10 +67,18 @@ func execute() (exitCode int) {
 		err = loadErr
 		return 1
 	}
+	level, normalizedLevel, levelErr := logging.ParseLevel(cfg.LogLevel)
+	if levelErr != nil {
+		err = levelErr
+		return 1
+	}
+	cfg.LogLevel = normalizedLevel
+	log.SetLevel(level)
+	ctx = logging.WithLevel(ctx, level)
 	if err = log.EnableFiles(cfg.LogsPath, cfg.Timezone); err != nil {
 		return 1
 	}
-	zerolog.Ctx(ctx).Info().Str("logs_path", cfg.LogsPath).Str("timezone", cfg.Timezone).
+	zerolog.Ctx(ctx).Info().Str("logs_path", cfg.LogsPath).Str("log_level", cfg.LogLevel).Str("timezone", cfg.Timezone).
 		Int("retention_days", 30).Msg("Daily log files enabled")
 	if err = run(ctx, log, cfg); err != nil {
 		return 1

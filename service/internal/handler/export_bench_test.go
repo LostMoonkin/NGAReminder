@@ -22,6 +22,7 @@ import (
 
 func TestExportPerformanceInvariants(t *testing.T) {
 	cfg := testConfig(t)
+	cfg.LogLevel = "debug"
 	var logs bytes.Buffer
 	router, store, m := openAppWithTransport(t, cfg, &logs, exportNoNetwork{t})
 	ctx := context.Background()

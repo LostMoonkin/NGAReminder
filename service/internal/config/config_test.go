@@ -53,6 +53,14 @@ func TestFileEnvironmentPrecedenceAndValidation(t *testing.T) {
 	if cfg.LogsPath != filepath.Join(dir, "data/logs") || cfg.Public().LogsPath != cfg.LogsPath {
 		t.Fatal("default log directory or public setting is incorrect")
 	}
+	if cfg.LogLevel != "info" || cfg.Public().LogLevel != "info" {
+		t.Fatalf("default log_level = %q / public %q, want info", cfg.LogLevel, cfg.Public().LogLevel)
+	}
+	t.Setenv("NGA_REMINDER_LOG_LEVEL", " Debug ")
+	if debugCfg, loadErr := Load(ctx, filename); loadErr != nil || debugCfg.LogLevel != "debug" || debugCfg.Public().LogLevel != "debug" {
+		t.Fatalf("log_level env override failed: %+v %v", debugCfg, loadErr)
+	}
+	t.Setenv("NGA_REMINDER_LOG_LEVEL", "info")
 	if cfg.APIToken != "x" || cfg.ListenAddress != "127.0.0.1:0" {
 		t.Fatal("short tokens and dynamic ports supported by the old service must be preserved")
 	}
@@ -74,6 +82,8 @@ func TestFileEnvironmentPrecedenceAndValidation(t *testing.T) {
 		{"NGA_REMINDER_EXPORT_RETENTION_DAYS", "invalid", "EXPORT_RETENTION_DAYS"},
 		{"NGA_REMINDER_STORE_RAW_PAYLOAD", "invalid", "STORE_RAW_PAYLOAD"},
 		{"NGA_REMINDER_LOGS_PATH", "", "logs_path"},
+		{"NGA_REMINDER_LOG_LEVEL", "verbose", "log_level"},
+		{"NGA_REMINDER_LOG_LEVEL", " ", "log_level"},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
 			t.Setenv(tc.name, tc.value)

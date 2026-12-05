@@ -23,7 +23,7 @@ type UserPage struct {
 func (n *NGA) UserPage(ctx context.Context, credentials Credentials, uid int64, replies bool, page int) (result UserPage, err error) {
 	ctx, span := logging.Start(ctx, "infrastructure.nga.user_page")
 	defer span.End(&err)
-	zerolog.Ctx(ctx).Info().Int64("uid", uid).Bool("replies", replies).Int("page", page).Msg("Fetching NGA user list")
+	zerolog.Ctx(ctx).Debug().Int64("uid", uid).Bool("replies", replies).Int("page", page).Msg("Fetching NGA user list")
 	body, err := n.userRequest(ctx, credentials, fmt.Sprint(uid), replies, page)
 	if err != nil || body == nil {
 		return result, err
@@ -60,8 +60,8 @@ func (n *NGA) userRequest(ctx context.Context, credentials Credentials, uid stri
 		if err == nil || (!errors.Is(err, ErrNGABusy) && !errors.Is(err, ErrNGASearchUnavailable)) || attempt >= limit {
 			return body, err
 		}
-		logging.Error(ctx, err, "NGA user request will be retried", zerolog.WarnLevel)
-		zerolog.Ctx(ctx).Info().Int("attempt", attempt).Int("page", page).Bool("replies", replies).Msg("Retrying user search")
+		zerolog.Ctx(ctx).Debug().Int("attempt", attempt).Int("limit", limit).Int("page", page).Bool("replies", replies).
+			Str("reason", err.Error()).Msg("NGA user request will be retried")
 		if err = wait(ctx, delay); err != nil {
 			return nil, err
 		}
@@ -140,7 +140,7 @@ func parseUserPage(body []byte, uid int64, replies bool, page int) (result UserP
 func (n *NGA) PostByPID(ctx context.Context, credentials Credentials, tid, pid int64) (post ParsedPost, err error) {
 	ctx, span := logging.Start(ctx, "infrastructure.nga.post_by_pid")
 	defer span.End(&err)
-	zerolog.Ctx(ctx).Info().Int64("tid", tid).Int64("pid", pid).Msg("Fetching NGA reply detail")
+	zerolog.Ctx(ctx).Debug().Int64("tid", tid).Int64("pid", pid).Msg("Fetching NGA reply detail")
 	form := url.Values{"tid": {fmt.Sprint(tid)}, "pid": {fmt.Sprint(pid)}}
 	body, err := n.request(ctx, http.MethodPost, "/app_api.php?__lib=post&__act=list", form.Encode(), credentials.Cookie)
 	if err != nil {

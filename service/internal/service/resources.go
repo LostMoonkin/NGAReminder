@@ -95,6 +95,20 @@ func (r *Resources) download(ctx context.Context, source string) (err error) {
 
 // 正文已提交后才下载，资源失败只记录结果，不回滚正文或水位。
 func (r *Resources) Collect(ctx context.Context, posts []repository.Post) {
+	seen := map[string]bool{}
+	sources := make([]string, 0)
+	for _, post := range posts {
+		for _, source := range post.Resources {
+			if seen[source] {
+				continue
+			}
+			seen[source] = true
+			sources = append(sources, source)
+		}
+	}
+	if len(sources) == 0 {
+		return
+	}
 	ctx, span := logging.Start(ctx, "service.collect_post_resources")
 	var err error
 	defer span.End(&err)
@@ -108,22 +122,15 @@ func (r *Resources) Collect(ctx context.Context, posts []repository.Post) {
 	if !settings.DownloadEnabled || !r.monitor.enabled {
 		return
 	}
-	seen := map[string]bool{}
-	for _, post := range posts {
-		for _, source := range post.Resources {
-			if seen[source] {
-				continue
-			}
-			seen[source] = true
-			if e := r.download(ctx, source); e != nil {
-				logging.Error(ctx, e, "Resource download failed; saved content retained", zerolog.WarnLevel)
-			}
-			if ctx.Err() != nil {
-				return
-			}
+	for _, source := range sources {
+		if e := r.download(ctx, source); e != nil {
+			zerolog.Ctx(ctx).Warn().Str("resource_url", source).Str("reason", e.Error()).Msg("Resource download failed; saved content retained")
+		}
+		if ctx.Err() != nil {
+			return
 		}
 	}
-	zerolog.Ctx(ctx).Info().Int("resource_count", len(seen)).Msg("Post resources processed")
+	zerolog.Ctx(ctx).Debug().Int("resource_count", len(sources)).Msg("Post resources processed")
 }
 func (r *Resources) scan(ctx context.Context) (v ResourceScan, err error) {
 	v.Settings, err = r.monitor.store.ResourceSettings(ctx)
@@ -258,7 +265,7 @@ func (r *Resources) Redownload(ctx context.Context, urls []string) (count int, e
 	}
 	for _, url := range selected {
 		if e := r.download(ctx, url); e != nil {
-			logging.Error(ctx, e, "Missing resource download failed", zerolog.WarnLevel)
+			zerolog.Ctx(ctx).Warn().Str("resource_url", url).Str("reason", e.Error()).Msg("Missing resource download failed")
 		} else {
 			count++
 		}

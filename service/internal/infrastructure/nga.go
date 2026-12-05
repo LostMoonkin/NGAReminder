@@ -101,7 +101,7 @@ func (n *NGA) followRedirect(req *http.Request, via []*http.Request) error {
 	if err := n.waitTurn(req.Context()); err != nil {
 		return err
 	}
-	zerolog.Ctx(req.Context()).Info().Int("status", req.Response.StatusCode).Int("redirects", len(via)).
+	zerolog.Ctx(req.Context()).Debug().Int("status", req.Response.StatusCode).Int("redirects", len(via)).
 		Str("from_host", previous.URL.Host).Str("to_host", req.URL.Host).Msg("Following NGA redirect")
 	return nil
 }
@@ -116,7 +116,7 @@ func (n *NGA) CheckCredentials(ctx context.Context, credentials Credentials) (er
 func (n *NGA) ThreadPage(ctx context.Context, credentials Credentials, tid int64, page int) (result ThreadPage, err error) {
 	ctx, span := logging.Start(ctx, "infrastructure.nga.thread_page")
 	defer span.End(&err)
-	zerolog.Ctx(ctx).Info().Int64("tid", tid).Int("page", page).Msg("Fetching NGA thread page")
+	zerolog.Ctx(ctx).Debug().Int64("tid", tid).Int("page", page).Msg("Fetching NGA thread page")
 	form := url.Values{"tid": {fmt.Sprint(tid)}, "page": {fmt.Sprint(page)}}
 	body, err := n.request(ctx, http.MethodPost, "/app_api.php?__lib=post&__act=list", form.Encode(), credentials.Cookie)
 	if err != nil {
@@ -154,7 +154,7 @@ func (n *NGA) requestBytes(ctx context.Context, method, path, form, cookie strin
 	started := time.Now()
 	status := 0
 	defer func() {
-		zerolog.Ctx(ctx).Info().Str("method", method).Str("url", ngaBaseURL+req.URL.Path).
+		zerolog.Ctx(ctx).Debug().Str("method", method).Str("url", ngaBaseURL+req.URL.Path).
 			Int("status", status).Dur("duration_ms", time.Since(started)).Msg("NGA HTTP request")
 	}()
 	response, err := n.http.Do(req)

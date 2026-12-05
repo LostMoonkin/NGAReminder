@@ -11,6 +11,7 @@ services:
       NGA_REMINDER_DATABASE_PATH: "/app/data/nga-reminder.db"
       NGA_REMINDER_ASSETS_PATH: "/app/data/assets"
       NGA_REMINDER_LOGS_PATH: "/app/data/logs"
+      NGA_REMINDER_LOG_LEVEL: "info"
       NGA_REMINDER_API_TOKEN: "replace-with-your-api-token"
       # 用 openssl rand -base64 32 生成；已有数据必须沿用原部署密钥。
       NGA_REMINDER_ENCRYPTION_KEY: "replace-with-32-random-bytes-in-base64"

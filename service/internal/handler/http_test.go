@@ -26,6 +26,7 @@ func testConfig(t *testing.T) config.Config {
 	t.Helper()
 	dir := t.TempDir()
 	return config.Config{ListenAddress: "0.0.0.0:8989", DatabasePath: filepath.Join(dir, "app.db"), AssetsPath: filepath.Join(dir, "assets"),
+		LogLevel:      "info",
 		APIToken:      "fake-quoted-\"api-token-for-local-testing",
 		EncryptionKey: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)), Timezone: "Asia/Shanghai"}
 }
@@ -38,6 +39,13 @@ func openApp(t *testing.T, cfg config.Config, logs io.Writer) (*gin.Engine, *rep
 func openAppWithTransport(t *testing.T, cfg config.Config, logs io.Writer, transport http.RoundTripper) (*gin.Engine, *repository.Store, *service.Monitoring) {
 	t.Helper()
 	log := logging.New(logs)
+	if cfg.LogLevel != "" {
+		level, _, err := logging.ParseLevel(cfg.LogLevel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		log.SetLevel(level)
+	}
 	log.SetSecrets(cfg.Secrets()...)
 	ctx := log.WithContext(context.Background())
 	if err := infrastructure.PrepareStorage(ctx, cfg.DatabasePath, cfg.AssetsPath); err != nil {
@@ -94,6 +102,7 @@ func TestPasswordlessAdminAndRequestChain(t *testing.T) {
 	var logs bytes.Buffer
 	router, store := openApp(t, cfg, &logs)
 	expectStatus(t, request(t, router, "GET", "/healthz", ""), 200)
+	expectStatus(t, request(t, router, "GET", "/admin/static/admin.css", ""), 200)
 	expectStatus(t, request(t, router, "GET", "/readyz", ""), 200)
 	expectStatus(t, request(t, router, "GET", "/api/v1/settings", ""), 401)
 	expectStatus(t, request(t, router, "GET", "/api/v1/settings", "wrong-token"), 401)
@@ -102,6 +111,17 @@ func TestPasswordlessAdminAndRequestChain(t *testing.T) {
 	expectStatus(t, request(t, router, "GET", "/admin/login", ""), 404)
 	expectStatus(t, request(t, router, "POST", "/admin/logout", ""), 404)
 	expectStatus(t, request(t, router, "POST", "/api/v1/settings", cfg.APIToken), 405)
+	for _, ev := range events(t, logs.Bytes()) {
+		if ev["event"] == "start" || ev["event"] == "end" || ev["event"] == "sql" {
+			t.Fatalf("info mode must not emit span or fast SQL logs: %+v", ev)
+		}
+		if ev["event"] == "http" && (ev["route"] == "/healthz" || ev["route"] == "/admin/static/admin.css") {
+			t.Fatalf("info mode must not log 200 healthz or static asset requests: %+v", ev)
+		}
+		if ev["level"] == "warn" && ev["stack"] != nil {
+			t.Fatalf("expected 4xx rejection log must not carry stack: %+v", ev)
+		}
+	}
 	dashboard := request(t, router, "GET", "/admin", "")
 	if dashboard.Code != 200 {
 		t.Log(logs.String())
@@ -113,14 +133,18 @@ func TestPasswordlessAdminAndRequestChain(t *testing.T) {
 	if len(dashboard.Result().Cookies()) != 0 || strings.Contains(dashboard.Body.String(), "/admin/login") {
 		t.Fatal("LAN admin page must not create sessions or show a login entry")
 	}
-	assertChain(t, logs.Bytes(), dashboard.Header().Get("X-Request-ID"))
+	runtimePage := request(t, router, "GET", "/admin/settings/runtime", "")
+	expectStatus(t, runtimePage, 200)
+	if !strings.Contains(runtimePage.Body.String(), "<dt>日志级别</dt><dd><code>info</code></dd>") {
+		t.Fatal("runtime settings page did not show log_level")
+	}
 	settings := request(t, router, "GET", "/api/v1/settings", cfg.APIToken)
 	expectStatus(t, settings, 200)
 	var payload map[string]any
 	if err := json.Unmarshal(settings.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload["timezone"] != "Asia/Shanghai" || payload["background_enabled"] != false || payload["database_status"] != "ok" {
+	if payload["timezone"] != "Asia/Shanghai" || payload["log_level"] != "info" || payload["background_enabled"] != false || payload["database_status"] != "ok" {
 		t.Fatalf("incorrect runtime settings: %v", payload)
 	}
 	for _, field := range []string{"api_token", "encryption_key"} {
@@ -128,8 +152,19 @@ func TestPasswordlessAdminAndRequestChain(t *testing.T) {
 			t.Fatalf("API exposed secret field %s", field)
 		}
 	}
-	assertChain(t, logs.Bytes(), settings.Header().Get("X-Request-ID"))
 	expectStatus(t, request(t, router, "GET", "/api/v1/settings?token="+url.QueryEscape(cfg.APIToken), cfg.APIToken), 200)
+
+	// debug 模式下验证完整多层调用链与 SQL 关联。
+	debugCfg := testConfig(t)
+	debugCfg.LogLevel = "debug"
+	var debugLogs bytes.Buffer
+	debugRouter, _ := openApp(t, debugCfg, &debugLogs)
+	debugDashboard := request(t, debugRouter, "GET", "/admin", "")
+	expectStatus(t, debugDashboard, 200)
+	assertChain(t, debugLogs.Bytes(), debugDashboard.Header().Get("X-Request-ID"))
+	debugSettings := request(t, debugRouter, "GET", "/api/v1/settings", debugCfg.APIToken)
+	expectStatus(t, debugSettings, 200)
+	assertChain(t, debugLogs.Bytes(), debugSettings.Header().Get("X-Request-ID"))
 
 	if err := store.Close(context.Background()); err != nil {
 		t.Fatal(err)
@@ -195,8 +230,12 @@ func TestCrossOriginWriteRejected(t *testing.T) {
 
 func events(t *testing.T, data []byte) []map[string]any {
 	t.Helper()
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 {
+		return nil
+	}
 	var result []map[string]any
-	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+	for _, line := range bytes.Split(trimmed, []byte("\n")) {
 		var event map[string]any
 		if err := json.Unmarshal(line, &event); err != nil {
 			t.Fatalf("logs must contain valid JSON: %v", err)

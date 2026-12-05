@@ -32,6 +32,7 @@ type Config struct {
 	DatabasePath         string `json:"database_path"`
 	AssetsPath           string `json:"assets_path"`
 	LogsPath             string `json:"logs_path"`
+	LogLevel             string `json:"log_level"`
 	APIToken             string `json:"api_token"`
 	EncryptionKey        string `json:"encryption_key"`
 	Timezone             string `json:"timezone"`
@@ -49,6 +50,7 @@ type Public struct {
 	DatabasePath         string `json:"database_path"`
 	AssetsPath           string `json:"assets_path"`
 	LogsPath             string `json:"logs_path"`
+	LogLevel             string `json:"log_level"`
 	Timezone             string `json:"timezone"`
 	BackgroundEnabled    bool   `json:"background_enabled"`
 }
@@ -62,11 +64,16 @@ func (c Config) Public() Public {
 	if retention <= 0 {
 		retention = DefaultExportRetentionDays
 	}
+	level := strings.ToLower(strings.TrimSpace(c.LogLevel))
+	if level == "" {
+		level = "info"
+	}
 	return Public{
 		ListenAddress:        c.ListenAddress,
 		DatabasePath:         c.DatabasePath,
 		AssetsPath:           c.AssetsPath,
 		LogsPath:             c.LogsPath,
+		LogLevel:             level,
 		Timezone:             c.Timezone,
 		BackgroundEnabled:    c.BackgroundEnabled,
 		MaxDownloadBytes:     c.MaxDownloadBytes,
@@ -89,6 +96,7 @@ func Load(ctx context.Context, filename string) (cfg Config, err error) {
 		DatabasePath:         "data/nga-reminder.db",
 		AssetsPath:           "data/assets",
 		LogsPath:             "data/logs",
+		LogLevel:             "info",
 		Timezone:             "Asia/Shanghai",
 		NGAUserAgent:         "Mozilla/5.0 (compatible; NGA-Reminder/0.1)",
 		BackgroundEnabled:    true,
@@ -114,6 +122,7 @@ func Load(ctx context.Context, filename string) (cfg Config, err error) {
 	for name, target := range map[string]*string{
 		"LISTEN_ADDRESS": &cfg.ListenAddress, "DATABASE_PATH": &cfg.DatabasePath, "ASSETS_PATH": &cfg.AssetsPath,
 		"LOGS_PATH":      &cfg.LogsPath,
+		"LOG_LEVEL":      &cfg.LogLevel,
 		"API_TOKEN":      &cfg.APIToken,
 		"ENCRYPTION_KEY": &cfg.EncryptionKey, "TIMEZONE": &cfg.Timezone,
 		"NGA_USER_AGENT": &cfg.NGAUserAgent,
@@ -155,6 +164,7 @@ func Load(ctx context.Context, filename string) (cfg Config, err error) {
 	if err = cfg.validate(); err != nil {
 		return cfg, err
 	}
+	_, cfg.LogLevel, _ = logging.ParseLevel(cfg.LogLevel)
 	for _, path := range []*string{&cfg.DatabasePath, &cfg.AssetsPath, &cfg.LogsPath} {
 		if !filepath.IsAbs(*path) {
 			*path = filepath.Join(base, *path)
@@ -190,6 +200,9 @@ func (c Config) validate() error {
 	}
 	if strings.TrimSpace(c.LogsPath) == "" {
 		return logging.WithStack(errors.New("logs_path must be a non-empty local directory"))
+	}
+	if _, _, err := logging.ParseLevel(c.LogLevel); err != nil {
+		return err
 	}
 	if strings.TrimSpace(c.APIToken) == "" {
 		return logging.WithStack(errors.New("api_token must not be empty or contain only whitespace"))

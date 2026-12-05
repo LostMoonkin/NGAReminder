@@ -412,7 +412,7 @@ func (n *Notifications) Deliver(ctx context.Context, now time.Time) (err error) 
 			continue
 		}
 		ctx, span = logging.Start(ctx, "service.deliver_notifications")
-		zerolog.Ctx(ctx).Info().Int64("channel_id", c.ID).Int64("delivery_id", d.ID).Int("attempt", d.Attempts+1).Msg("Starting notification delivery")
+		zerolog.Ctx(ctx).Debug().Int64("channel_id", c.ID).Int64("delivery_id", d.ID).Int("attempt", d.Attempts+1).Msg("Starting notification delivery")
 		if d.AlertID != 0 {
 			alert, e := n.store.Alert(ctx, d.AlertID)
 			if e != nil {

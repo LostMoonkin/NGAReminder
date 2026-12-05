@@ -161,6 +161,7 @@ func (f *userFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestUserMonitoringWorkflow(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.BackgroundEnabled = true
+	cfg.LogLevel = "debug"
 	var logs bytes.Buffer
 	f := userNGA(t)
 	router, store, monitor := openAppWithTransport(t, cfg, &logs, f)

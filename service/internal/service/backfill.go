@@ -120,7 +120,8 @@ func (m *Monitoring) backfillReplies(ctx context.Context, credentials infrastruc
 		result, err := m.nga.UserPage(ctx, credentials, job.UID, true, page)
 		if err != nil {
 			if page > 1 && !hasTotal && errors.Is(err, infrastructure.ErrNGASearchUnavailable) {
-				logging.Error(ctx, err, "Backfill pagination ended after a successful page with no total count", zerolog.InfoLevel)
+				zerolog.Ctx(ctx).Debug().Int64("backfill_id", job.ID).Int64("uid", job.UID).Int("page", page).
+					Str("reason", err.Error()).Msg("Backfill pagination ended after a successful page with no total count")
 				return nil
 			}
 			return err
@@ -175,9 +176,11 @@ func (m *Monitoring) backfillReplies(ctx context.Context, credentials infrastruc
 				return e
 			}
 			*job = next
-			m.resources.Collect(ctx, posts)
+			if len(posts) > 0 {
+				m.resources.Collect(ctx, posts)
+			}
 		}
-		zerolog.Ctx(ctx).Info().Int64("backfill_id", job.ID).Int("page", page).Int("candidates", job.Candidates).Int64("saved", job.Saved).Msg("Backfill page processed")
+		zerolog.Ctx(ctx).Debug().Int64("backfill_id", job.ID).Int("page", page).Int("candidates", job.Candidates).Int64("saved", job.Saved).Msg("Backfill page processed")
 		if reachedStart || !result.HasMore {
 			return nil
 		}

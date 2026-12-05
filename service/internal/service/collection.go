@@ -53,6 +53,7 @@ func (m *Monitoring) startRunLocked(ctx context.Context, watch repository.Watch,
 	if account.Status != "valid" {
 		return run, false, logging.WithStack(infrastructure.ErrNGAAuth)
 	}
+	initialBaseline, initialState := watch.BaselineComplete, watch.State
 	// HTTP 返回后仍需运行，用进程 context 建立独立 trace，并记录来源请求。
 	taskCtx, taskSpan := logging.Start(m.log.WithContext(context.Background()), "service.collect_"+map[string]string{"tid": "thread", "uid": "user"}[watch.Kind])
 	taskCtx, cancel := context.WithCancel(taskCtx)
@@ -89,14 +90,18 @@ func (m *Monitoring) startRunLocked(ctx context.Context, watch repository.Watch,
 		return tx.SaveRun(ctx, &run)
 	})
 	if err != nil || run.Status == "skipped_no_fetch" {
-		zerolog.Ctx(taskCtx).Info().Int64("watch_id", watch.ID).Int64("run_id", run.ID).
+		notStarted := zerolog.Ctx(taskCtx).Debug()
+		if run.Status == "skipped_no_fetch" {
+			notStarted = zerolog.Ctx(taskCtx).Info()
+		}
+		notStarted.Int64("watch_id", watch.ID).Int64("run_id", run.ID).
 			Str("source", source).Str("status", run.Status).Str("source_trace_id", run.SourceTraceID).Any("next_run_at", watch.NextRunAt).Msg("Collection not started")
 		stop()
 		cancel()
 		taskSpan.End(&err)
 		return run, false, err
 	}
-	zerolog.Ctx(ctx).Info().Int64("run_id", run.ID).Int64("watch_id", watch.ID).Str("source", source).Str("run_trace_id", run.TraceID).Msg("Collection started")
+	zerolog.Ctx(ctx).Debug().Int64("run_id", run.ID).Int64("watch_id", watch.ID).Str("source", source).Str("run_trace_id", run.TraceID).Msg("Collection started")
 	go func(run repository.Run) {
 		defer m.unlockWatch(watch.ID)
 		defer cancel()
@@ -113,9 +118,16 @@ func (m *Monitoring) startRunLocked(ctx context.Context, watch repository.Watch,
 				runErr = errors.Join(runErr, m.finishFailedRun(finishCtx, &run, &watch, runErr))
 				logging.Error(taskCtx, runErr, "Collection did not complete", zerolog.ErrorLevel)
 			}
-			zerolog.Ctx(taskCtx).Info().Int64("run_id", run.ID).Str("status", run.Status).Int("pages", run.Pages).Int64("saved", run.Saved).Msg("Collection finished")
+			summary := zerolog.Ctx(taskCtx).Debug()
+			if source == "manual" || run.Saved > 0 || runErr != nil || run.Status != "success" ||
+				watch.BaselineComplete != initialBaseline || watch.State != initialState {
+				summary = zerolog.Ctx(taskCtx).Info()
+			}
+			summary.Int64("run_id", run.ID).Int64("watch_id", watch.ID).Int64("tid", watch.TID).Int64("uid", watch.UID).
+				Str("source", source).Str("source_trace_id", run.SourceTraceID).Str("status", run.Status).
+				Int("pages", run.Pages).Int64("saved", run.Saved).Dur("duration_ms", taskSpan.Elapsed()).Msg("Collection finished")
 		}()
-		zerolog.Ctx(taskCtx).Info().Int64("run_id", run.ID).Int64("watch_id", watch.ID).Int64("tid", watch.TID).Int64("uid", watch.UID).Str("source", source).
+		zerolog.Ctx(taskCtx).Debug().Int64("run_id", run.ID).Int64("watch_id", watch.ID).Int64("tid", watch.TID).Int64("uid", watch.UID).Str("source", source).
 			Str("source_trace_id", run.SourceTraceID).Str("init_mode", watch.InitMode).Int("history_concurrency", watch.HistoryConcurrency).Bool("silent", run.Silent).Msg("Starting collection")
 		credentials, decryptErr := m.cipher.Decrypt(taskCtx, account.Cookie)
 		if decryptErr != nil {
@@ -181,7 +193,7 @@ func (m *Monitoring) collect(ctx context.Context, credentials infrastructure.Cre
 	if !watch.BaselineComplete && watch.InitMode == "full" {
 		concurrency = max(1, min(watch.HistoryConcurrency, 16))
 	}
-	zerolog.Ctx(ctx).Info().Int64("watch_id", watch.ID).Int("total_pages", first.TotalPages).
+	zerolog.Ctx(ctx).Debug().Int64("watch_id", watch.ID).Int("total_pages", first.TotalPages).
 		Int("start_page", startPage).Int("last_page", lastPage).Int("page_concurrency", concurrency).Int("qpm", 120).Msg("Collecting thread pages")
 	var batch []infrastructure.ThreadPage
 	fetched := map[int]bool{}
@@ -238,8 +250,10 @@ func (m *Monitoring) collect(ctx context.Context, credentials infrastructure.Cre
 			return err
 		}
 		*run = next
-		m.resources.Collect(ctx, posts)
-		zerolog.Ctx(ctx).Info().Int64("watch_id", watch.ID).Int("page", page).Int("total_pages", first.TotalPages).
+		if len(posts) > 0 {
+			m.resources.Collect(ctx, posts)
+		}
+		zerolog.Ctx(ctx).Debug().Int64("watch_id", watch.ID).Int("page", page).Int("total_pages", first.TotalPages).
 			Int64("saved", run.Saved).Msg("Thread page saved; cursor will advance after the entire run completes")
 		if page == 1 {
 			page = startPage
@@ -297,7 +311,9 @@ func (m *Monitoring) finishSuccessfulRun(ctx context.Context, watch *repository.
 		return tx.SaveRun(ctx, &next)
 	})
 	if err == nil {
-		m.resources.Collect(ctx, posts)
+		if len(posts) > 0 {
+			m.resources.Collect(ctx, posts)
+		}
 		*run = next
 	}
 	return err

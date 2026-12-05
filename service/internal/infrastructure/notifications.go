@@ -106,7 +106,7 @@ func (n *Notifier) do(client *http.Client, req *http.Request) (response *http.Re
 	if response != nil {
 		code = response.StatusCode
 	}
-	zerolog.Ctx(ctx).Info().Str("method", req.Method).Str("host", req.URL.Hostname()).Int("status", code).Dur("duration_ms", time.Since(start)).Msg("Notification HTTP request")
+	zerolog.Ctx(ctx).Debug().Str("method", req.Method).Str("host", req.URL.Hostname()).Int("status", code).Dur("duration_ms", time.Since(start)).Msg("Notification HTTP request")
 	var ue *url.Error
 	if errors.As(err, &ue) {
 		err = &url.Error{Op: ue.Op, URL: "[redacted]", Err: ue.Err}

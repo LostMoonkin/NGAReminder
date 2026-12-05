@@ -115,7 +115,7 @@ func (c *LoginChallenge) request(ctx context.Context, method, path, contentType 
 	started := time.Now()
 	status := 0
 	defer func() {
-		zerolog.Ctx(ctx).Info().Str("method", method).Str("url", ngaBaseURL+req.URL.Path).Int("status", status).Dur("duration_ms", time.Since(started)).Msg("NGA login HTTP request")
+		zerolog.Ctx(ctx).Debug().Str("method", method).Str("url", ngaBaseURL+req.URL.Path).Int("status", status).Dur("duration_ms", time.Since(started)).Msg("NGA login HTTP request")
 	}()
 	response, err := c.client.Do(req)
 	if err != nil {

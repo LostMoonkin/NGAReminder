@@ -293,7 +293,7 @@ func (m *Monitoring) Tick(ctx context.Context, now time.Time) (err error) {
 			if span == nil {
 				ctx, span = logging.Start(ctx, "service.schedule_due_watch")
 			}
-			zerolog.Ctx(ctx).Info().Int64("watch_id", watch.ID).Str("source", source).Msg("Starting scheduled watch")
+			zerolog.Ctx(ctx).Debug().Int64("watch_id", watch.ID).Str("source", source).Msg("Starting scheduled watch")
 			_, started, e = m.startRunLocked(ctx, watch, source, now)
 			return e
 		}()

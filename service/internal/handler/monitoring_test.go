@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"ngareminder/service/internal/logging"
 	"ngareminder/service/internal/repository"
 	"ngareminder/service/internal/service"
 )
@@ -191,6 +192,7 @@ func createWatch(t *testing.T, router http.Handler, token string, tid int64, mod
 func TestThreadMonitoringWorkflow(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.BackgroundEnabled = true
+	cfg.LogLevel = "debug"
 	var logs bytes.Buffer
 	f := fixtureNGA(t)
 	router, store, monitor := openAppWithTransport(t, cfg, &logs, f)
@@ -503,4 +505,61 @@ func TestVerificationModeAndInterruptedRun(t *testing.T) {
 			t.Fatal(run)
 		}
 	})
+}
+
+func TestDefaultInfoCollectionLoggingSummary(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.BackgroundEnabled = true
+	var logs bytes.Buffer
+	f := fixtureNGA(t)
+	router, store, monitor := openAppWithTransport(t, cfg, &logs, f)
+	expectStatus(t, send(t, router, "PUT", "/api/v1/nga-account", cfg.APIToken, service.AccountInput{Cookie: "ngaPassportUid=2001; ngaPassportCid=fixture-valid-secret"}), 200)
+	watch := createWatch(t, router, cfg.APIToken, 1001, "full")
+
+	// 手动触发建立基线，在 info 模式下输出单条摘要且不输出 start/end 或逐页过程日志。
+	logs.Reset()
+	run := runWatch(t, router, cfg.APIToken, watch.ID)
+	if run.Status != "success" || run.Saved == 0 {
+		t.Fatalf("expected baseline manual run to save posts: %+v", run)
+	}
+	foundSummary := false
+	for _, ev := range events(t, logs.Bytes()) {
+		if ev["event"] == "start" || ev["event"] == "end" || ev["event"] == "sql" {
+			t.Fatalf("info mode emitted span or fast SQL log: %+v", ev)
+		}
+		if ev["trace_id"] == run.TraceID {
+			if ev["message"] != "Collection finished" {
+				t.Fatalf("info mode emitted unexpected noisy collection log: %+v", ev)
+			}
+			if ev["duration_ms"] == nil || ev["source"] != "manual" || ev["watch_id"] == nil || ev["saved"] == nil {
+				t.Fatalf("collection summary missing required fields: %+v", ev)
+			}
+			foundSummary = true
+		}
+	}
+	if !foundSummary {
+		t.Fatal("manual run did not emit info collection summary")
+	}
+
+	// 自动调度空采集（saved == 0 且无状态变更）在 info 模式下应保持静默。
+	past := time.Now().Add(-time.Minute).UTC()
+	watch, _ = store.Watch(context.Background(), watch.ID)
+	watch.NextRunAt = &past
+	if err := store.SaveWatch(context.Background(), &watch); err != nil {
+		t.Fatal(err)
+	}
+	logs.Reset()
+	if err := monitor.Tick(logging.New(&logs).WithContext(context.Background()), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	autoRun := awaitRun(t, store, watch.ID)
+	if autoRun.Status != "success" || autoRun.Saved != 0 {
+		t.Fatalf("expected idle automatic run with saved=0, got %+v", autoRun)
+	}
+	monitor.Close()
+	for _, ev := range events(t, logs.Bytes()) {
+		if ev["trace_id"] == autoRun.TraceID || ev["message"] == "Collection finished" {
+			t.Fatalf("idle automatic run with saved=0 must not log at info level: %+v", ev)
+		}
+	}
 }

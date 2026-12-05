@@ -108,13 +108,17 @@ func traceRequests(log *logging.Logger) gin.HandlerFunc {
 				err = last.Err
 			}
 			if err != nil {
-				level := zerolog.WarnLevel
 				if c.Writer.Status() >= 500 {
-					level = zerolog.ErrorLevel
+					logging.Error(ctx, err, "HTTP request failed", zerolog.ErrorLevel)
+				} else {
+					zerolog.Ctx(ctx).Warn().Int("status", c.Writer.Status()).Str("reason", err.Error()).Msg("HTTP request rejected")
 				}
-				logging.Error(ctx, err, "HTTP request failed", level)
 			}
-			zerolog.Ctx(ctx).Info().Str("event", "http").Str("method", c.Request.Method).
+			httpEvent := zerolog.Ctx(ctx).Info()
+			if (path == "/healthz" || strings.HasPrefix(path, "/admin/static/")) && c.Writer.Status() < 400 && err == nil {
+				httpEvent = zerolog.Ctx(ctx).Debug()
+			}
+			httpEvent.Str("event", "http").Str("method", c.Request.Method).
 				Str("route", path).Int("status", c.Writer.Status()).Int("response_bytes", c.Writer.Size()).Msg("")
 			span.End(&err)
 		}()

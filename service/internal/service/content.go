@@ -491,7 +491,7 @@ func (m *Monitoring) writeExport(ctx context.Context, file *os.File, kind string
 					available, checked := checkedAssets[localPath]
 					if !checked {
 						if checkErr := assetReader.Check(localPath); checkErr != nil {
-							logging.Error(ctx, checkErr, "Export resource unavailable; using remote link", zerolog.WarnLevel)
+							zerolog.Ctx(ctx).Warn().Str("asset_path", localPath).Str("reason", checkErr.Error()).Msg("Export resource unavailable; using remote link")
 							checkedAssets[localPath] = false
 							continue
 						}

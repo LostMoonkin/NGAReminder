@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"gorm.io/gorm"
 	"ngareminder/service/internal/logging"
 )
@@ -43,11 +44,39 @@ func TestSQLFilesPreserveErrorsAndOmitParameters(t *testing.T) {
 	if strings.Contains(stdout.String(), "log_type=sql") {
 		t.Fatal("successful or missing-record SQL leaked to stdout")
 	}
+	date := time.Now().UTC().Format(time.DateOnly)
+	sqlPath := filepath.Join(dir, "logs", "sql-"+date+".log")
+	fastRaw, err := os.ReadFile(sqlPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fastRaw) != 0 {
+		t.Fatalf("info mode must not log fast successful SQL, got: %s", string(fastRaw))
+	}
+
+	// 慢查询（>= slowSQLThreshold）以 warn 写入 SQL 文件，不输出到 stdout。
+	prevThreshold := slowSQLThreshold
+	slowSQLThreshold = 0
+	if err := db.Exec("SELECT 42").Error; err != nil {
+		slowSQLThreshold = prevThreshold
+		t.Fatal(err)
+	}
+	slowSQLThreshold = prevThreshold
+	if strings.Contains(stdout.String(), "SELECT 42") {
+		t.Fatal("slow SQL leaked to stdout")
+	}
+	slowRaw, err := os.ReadFile(sqlPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(slowRaw), "WRN Slow SQL query") || !strings.Contains(string(slowRaw), "SELECT 42") {
+		t.Fatalf("slow SQL was not recorded as warning in SQL file: %s", string(slowRaw))
+	}
+
 	if err := db.Exec("INSERT INTO logging_probe VALUES (?, ?)", 1, "must-never-be-logged").Error; err == nil {
 		t.Fatal("expected unique constraint failure")
 	}
-	date := time.Now().UTC().Format(time.DateOnly)
-	raw, err := os.ReadFile(filepath.Join(dir, "logs", "sql-"+date+".log"))
+	raw, err := os.ReadFile(sqlPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,14 +90,24 @@ func TestSQLFilesPreserveErrorsAndOmitParameters(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(string(raw), "VALUES (?, ?)") || !strings.Contains(string(raw), "INF") {
-		t.Fatal("SQL file omitted successful parameterized query")
-	}
-	before := len(raw)
-	if err := store.db.WithContext(logging.Quiet(ctx)).Exec("SELECT 1").Error; err != nil {
+
+	// 开启 debug 后记录快速 SQL，Quiet 仍静默。
+	debugCtx := logging.WithLevel(ctx, zerolog.DebugLevel)
+	if err := store.db.WithContext(debugCtx).Exec("INSERT INTO logging_probe VALUES (?, ?)", 2, "must-never-be-logged").Error; err != nil {
 		t.Fatal(err)
 	}
-	quiet, err := os.ReadFile(filepath.Join(dir, "logs", "sql-"+date+".log"))
+	debugRaw, err := os.ReadFile(sqlPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(debugRaw), "VALUES (?, ?)") || !strings.Contains(string(debugRaw), "DBG") {
+		t.Fatalf("debug mode omitted fast parameterized SQL: %s", string(debugRaw))
+	}
+	before := len(debugRaw)
+	if err := store.db.WithContext(logging.Quiet(debugCtx)).Exec("SELECT 1").Error; err != nil {
+		t.Fatal(err)
+	}
+	quiet, err := os.ReadFile(sqlPath)
 	if err != nil || len(quiet) != before {
 		t.Fatal("quiet background query wrote SQL logs")
 	}
