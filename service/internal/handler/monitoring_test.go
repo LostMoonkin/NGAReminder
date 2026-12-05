@@ -524,10 +524,13 @@ func TestDefaultInfoCollectionLoggingSummary(t *testing.T) {
 	}
 	foundSummary := false
 	for _, ev := range events(t, logs.Bytes()) {
-		if ev["event"] == "start" || ev["event"] == "end" || ev["event"] == "sql" {
+		if ev["event"] == "start" || ev["event"] == "end" || (ev["event"] == "sql" && ev["level"] != "warn") {
 			t.Fatalf("info mode emitted span or fast SQL log: %+v", ev)
 		}
 		if ev["trace_id"] == run.TraceID {
+			if ev["log_type"] == "sql" && ev["level"] == "warn" {
+				continue
+			}
 			if ev["message"] != "Collection finished" {
 				t.Fatalf("info mode emitted unexpected noisy collection log: %+v", ev)
 			}

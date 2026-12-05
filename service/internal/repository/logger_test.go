@@ -16,6 +16,13 @@ import (
 )
 
 func TestSQLFilesPreserveErrorsAndOmitParameters(t *testing.T) {
+	if slowSQLThreshold != 100*time.Millisecond {
+		t.Fatalf("unexpected default slowSQLThreshold: %v", slowSQLThreshold)
+	}
+	prevThreshold := slowSQLThreshold
+	slowSQLThreshold = time.Hour
+	t.Cleanup(func() { slowSQLThreshold = prevThreshold })
+
 	var stdout bytes.Buffer
 	log := logging.NewConsole(&stdout)
 	dir := t.TempDir()
@@ -55,13 +62,11 @@ func TestSQLFilesPreserveErrorsAndOmitParameters(t *testing.T) {
 	}
 
 	// 慢查询（>= slowSQLThreshold）以 warn 写入 SQL 文件，不输出到 stdout。
-	prevThreshold := slowSQLThreshold
 	slowSQLThreshold = 0
 	if err := db.Exec("SELECT 42").Error; err != nil {
-		slowSQLThreshold = prevThreshold
 		t.Fatal(err)
 	}
-	slowSQLThreshold = prevThreshold
+	slowSQLThreshold = time.Hour
 	if strings.Contains(stdout.String(), "SELECT 42") {
 		t.Fatal("slow SQL leaked to stdout")
 	}

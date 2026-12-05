@@ -112,7 +112,7 @@ func TestPasswordlessAdminAndRequestChain(t *testing.T) {
 	expectStatus(t, request(t, router, "POST", "/admin/logout", ""), 404)
 	expectStatus(t, request(t, router, "POST", "/api/v1/settings", cfg.APIToken), 405)
 	for _, ev := range events(t, logs.Bytes()) {
-		if ev["event"] == "start" || ev["event"] == "end" || ev["event"] == "sql" {
+		if ev["event"] == "start" || ev["event"] == "end" || (ev["event"] == "sql" && ev["level"] != "warn") {
 			t.Fatalf("info mode must not emit span or fast SQL logs: %+v", ev)
 		}
 		if ev["event"] == "http" && (ev["route"] == "/healthz" || ev["route"] == "/admin/static/admin.css") {
