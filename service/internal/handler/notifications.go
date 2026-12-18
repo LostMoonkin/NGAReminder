@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/gin-gonic/gin"
 	"ngareminder/service/internal/infrastructure"
@@ -173,6 +174,12 @@ func bindNotificationForm(c *gin.Context, input *service.WatchInput) error {
 		}
 		input.AuthorUIDs = append(input.AuthorUIDs, id)
 	}
+	input.AnonymousNames = []string{}
+	for _, part := range strings.FieldsFunc(c.PostForm("anonymous_names"), func(r rune) bool {
+		return r == ',' || r == '，' || unicode.IsSpace(r)
+	}) {
+		input.AnonymousNames = append(input.AnonymousNames, part)
+	}
 	return nil
 }
 func intList(values []int64) string {
@@ -181,6 +188,9 @@ func intList(values []int64) string {
 		parts = append(parts, strconv.FormatInt(v, 10))
 	}
 	return strings.Join(parts, ",")
+}
+func strList(values []string) string {
+	return strings.Join(values, ",")
 }
 func containsID(values []int64, id int64) bool {
 	for _, v := range values {

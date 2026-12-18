@@ -60,6 +60,8 @@
 
 工程优化：[Spec26：日志分级与体积治理](../spec/26-logging-volume-optimization.md)，已完成实现与自测。新增 `log_level` / `NGA_REMINDER_LOG_LEVEL` 配置（默认 `info`），将 `start`/`end` 过程调用链、常规快速 SQL（< 100ms）、无新增的例行自动采集与高频内部步骤下沉至 `debug`，去除预期内告警堆栈并修复 `causes` 重复输出。
 
+补充功能：[Spec27：TID 监控按匿名昵称推送通知](../spec/27-thread-anonymous-author-notifications.md)，已完成实现与自测。为 TID 监控新增与 `author_uids` 并列的匿名昵称白名单 `anonymous_names`（OR 组合、仅匹配 `author_uid < 0` 匿名发言，兼容末尾 `?` 与 `#anony_` 编码规范化）。
+
 实际切换顺序：**Rust server 停机 → PG 迁移 SQLite → 核验 → Go 服务上线**。Go 制品、迁移工具、部署配置和副本演练在正式停机前准备完成；阶段编号不是停机期间的开发顺序。
 
 ## 本轮的简化边界

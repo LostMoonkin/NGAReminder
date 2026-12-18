@@ -305,6 +305,7 @@ func (m *Monitoring) SaveAccount(ctx context.Context, input AccountInput, checkO
 type WatchInput struct {
 	ChannelIDs         []int64                   `json:"channel_ids" form:"channel_ids"`
 	AuthorUIDs         []int64                   `json:"author_uids" form:"-"`
+	AnonymousNames     []string                  `json:"anonymous_names" form:"-"`
 	Kind               string                    `json:"kind" form:"kind"`
 	TID                int64                     `json:"tid" form:"tid"`
 	UID                int64                     `json:"uid" form:"uid"`
@@ -346,6 +347,16 @@ func (m *Monitoring) SaveWatch(ctx context.Context, id int64, input WatchInput) 
 	}
 	if input.AuthorUIDs != nil {
 		watch.AuthorUIDs = input.AuthorUIDs
+	}
+	if input.AnonymousNames != nil {
+		names, normErr := normalizeAnonymousNames(input.AnonymousNames)
+		if normErr != nil {
+			return watch, normErr
+		}
+		watch.AnonymousNames = names
+	}
+	if watch.AnonymousNames == nil {
+		watch.AnonymousNames = []string{}
 	}
 	concurrency := watch.HistoryConcurrency
 	if id == 0 || input.Kind == "uid" {
@@ -462,6 +473,9 @@ func (m *Monitoring) ChangeWatch(ctx context.Context, id int64, action, mode str
 		now := time.Now().UTC()
 		watch.NextRunAt = &now
 	case "delete":
+		if watch.AnonymousNames == nil {
+			watch.AnonymousNames = []string{}
+		}
 		return watch, m.store.Transaction(ctx, func(ctx context.Context, tx *repository.Store) error {
 			if e := tx.ClearFloorGaps(ctx, id); e != nil {
 				return e

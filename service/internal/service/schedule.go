@@ -130,6 +130,9 @@ func noFetchAt(periods []repository.TimeWindow, now time.Time) (bool, *time.Time
 }
 
 func (m *Monitoring) describeWatch(watch *repository.Watch, now time.Time) {
+	if watch.AnonymousNames == nil {
+		watch.AnonymousNames = []string{}
+	}
 	watch.NoFetch, watch.NoFetchUntil = noFetchAt(watch.NoFetchPeriods, now.In(m.location))
 }
 

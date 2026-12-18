@@ -172,7 +172,7 @@ func TestUpgradeParityPreservesExistingGoData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch := Watch{Kind: "tid", TID: 1001, Title: "Latest observed title", State: "ready", InitMode: "full", BaselineComplete: true, CursorFloor: 100, RemoteRows: 101, RemoteTotalPages: 6}
+	watch := Watch{Kind: "tid", TID: 1001, Title: "Latest observed title", State: "ready", InitMode: "full", BaselineComplete: true, CursorFloor: 100, RemoteRows: 101, RemoteTotalPages: 6, AuthorUIDs: []int64{2001}}
 	if err = store.SaveWatch(ctx, &watch); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestUpgradeParityPreservesExistingGoData(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 模拟本次修复前的实际 Go 表形状，保留原业务行。
-	for _, statement := range []string{"DROP TABLE threads", "DROP TABLE system_alerts", "ALTER TABLE posts DROP COLUMN page_number", "ALTER TABLE posts DROP COLUMN raw_payload", "DROP INDEX delivery_target", "ALTER TABLE deliveries DROP COLUMN alert_id", "CREATE UNIQUE INDEX delivery_target ON deliveries(event_id,channel_id)", "ALTER TABLE event_watches DROP COLUMN kind", "ALTER TABLE resources DROP COLUMN original_name", "ALTER TABLE resources DROP COLUMN http_status", "ALTER TABLE resources DROP COLUMN ignored"} {
+	for _, statement := range []string{"DROP TABLE threads", "DROP TABLE system_alerts", "ALTER TABLE posts DROP COLUMN page_number", "ALTER TABLE posts DROP COLUMN raw_payload", "DROP INDEX delivery_target", "ALTER TABLE deliveries DROP COLUMN alert_id", "CREATE UNIQUE INDEX delivery_target ON deliveries(event_id,channel_id)", "ALTER TABLE event_watches DROP COLUMN kind", "ALTER TABLE resources DROP COLUMN original_name", "ALTER TABLE resources DROP COLUMN http_status", "ALTER TABLE resources DROP COLUMN ignored", "ALTER TABLE watches DROP COLUMN anonymous_names"} {
 		if _, err = db.Exec(statement); err != nil {
 			t.Fatal(statement, err)
 		}
@@ -241,8 +241,8 @@ func TestUpgradeParityPreservesExistingGoData(t *testing.T) {
 			t.Fatal("known C02 misclassification was not repaired", restored)
 		}
 		oldWatch, _ := store.Watch(ctx, watch.ID)
-		if oldWatch.CursorFloor != 100 || !oldWatch.BaselineComplete {
-			t.Fatal("upgrade reset progress")
+		if oldWatch.CursorFloor != 100 || !oldWatch.BaselineComplete || len(oldWatch.AuthorUIDs) != 1 || oldWatch.AuthorUIDs[0] != 2001 || len(oldWatch.AnonymousNames) != 0 {
+			t.Fatal("upgrade reset progress or author filters", oldWatch)
 		}
 		oldEvent, err := store.Event(ctx, event.ID)
 		if err != nil || len(oldEvent.Sources) != 1 || oldEvent.Sources[0].Kind != "uid" || len(oldEvent.Deliveries) != 1 || oldEvent.Deliveries[0].EventID != event.ID {

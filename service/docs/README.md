@@ -10,6 +10,8 @@
 
 计划引用 Spec，Ticket 引用对应 Spec；各处只维护自身内容，避免重复记录需求和状态。
 
+供外部程序与脚本对接的完整后台 HTTP API 参考见 [后台 HTTP API 文档](api.md)（共 52 个接口，含鉴权、错误码、请求/响应字段及调用示例）。
+
 本轮 14 项修复及迁移补全见 [Spec12](spec/12-rust-parity-fixes.md)。
 
 Markdown 渲染的替换需求见 [Spec13](spec/13-markdown-rendering.md)，实施状态统一见 [重构计划](plan/README.md)。
@@ -39,6 +41,8 @@ TID/UID 内容的秒级闭区间导出与统一导出悬浮窗见 [Spec16](spec/
 管理台方案 3 重设计（悬浮胶囊导航、深浅色三态外观、Bento 概览、右侧监控检查抽屉与卡片流式帖子阅读）见 [Spec25](spec/25-bento-admin-ui.md)。
 
 日志分级与体积治理（`log_level` 配置、过程调用链与常规 SQL 下沉 `debug`、可预期告警去堆栈及 `causes` 去重）见 [Spec26](spec/26-logging-volume-optimization.md)。
+
+TID 监控按匿名昵称推送通知（`anonymous_names` 独立白名单、与 `author_uids` 并集匹配及匿名格式规范化）见 [Spec27](spec/27-thread-anonymous-author-notifications.md)。
 
 行为对照见 [Rust / Go 功能与实现差异核验表](plan/rust-go-parity-audit.md)，包含 API 对应、功能内部差异、后期修复迁移情况及本地验证结果。
 
@@ -338,7 +342,7 @@ CGO_ENABLED=0 go test ./...
 
 从概览进入 `/admin/notifications`。先配置飞书自建应用（所有通知目标共用），再添加 Bark 或飞书接收者；Bark 默认服务地址 `https://api.day.app`，支持自定义 HTTP/HTTPS 地址、设备 key 和分组。飞书需开启机器人并授予消息发送与图片上传权限，SDK 使用 [官方 Go SDK](https://github.com/larksuite/oapi-sdk-go)。应用保存后显示“已配置”并回显 App ID，表单默认锁定；点击“修改”后才能编辑，保存或取消后恢复锁定。App Secret 与完整接收地址加密保存，不在页面或 API 回显；修改时敏感字段留空保留，分组按本次输入更新。
 
-在 watch 详情中选择多个通知渠道；TID 可配置作者 UID 白名单，留空表示所有作者，UID 仅匹配目标用户。初始化、重置后的基线、白名单外内容保持静默。匹配的新内容进入收件箱，未选渠道也可查看及标记已读。一个帖子只有一条事件，每个渠道只有一条投递，多个监控命中时追加来源。
+在 watch 详情中选择多个通知渠道；TID 可配置作者 UID 白名单与匿名昵称白名单（两者取并集，仅匹配命中 UID 或命中的匿名发言 `author_uid < 0`，匿名昵称自动规范化末尾 `?`/`？` 与 `#anony_` 编码，两者同时留空表示所有作者），UID 仅匹配目标用户。初始化、重置后的基线、白名单外内容保持静默。匹配的新内容进入收件箱，未选渠道也可查看及标记已读。一个帖子只有一条事件，每个渠道只有一条投递，多个监控命中时追加来源。
 
 投递异步执行，失败不回滚采集进度；最多尝试五次，重试间隔依次为 1、4、9、16 分钟，耗尽后可手动重试。关闭渠道阻止新增投递和自动重试；被 watch 引用时不能删除，解除引用后删除会保留历史并取消未成功投递。重启保留事件、已读状态与投递结果；外部已接收但本地尚未记成功时可能重发。
 
@@ -356,7 +360,7 @@ API 均使用 Bearer token，写入 JSON：
 | `POST /api/v1/inbox/:id/read`、`.../unread` | 修改已读状态 |
 | `POST /api/v1/deliveries/:id/retry` | 将未成功投递重新加入发送，计数归零；渠道须存在且启用 |
 
-watch 创建/更新额外接受 `channel_ids` 与 `author_uids` 数组；省略保留原配置，空数组清空。阶段 03 数据升级时已有 TID 内容建立静默观察记录，不会把历史帖子重新当作通知。
+watch 创建/更新额外接受 `channel_ids`、`author_uids` 与 `anonymous_names` 数组；省略保留原配置，空数组清空。阶段 03 数据升级时已有 TID 内容建立静默观察记录，不会把历史帖子重新当作通知。
 
 
 ## 飞书 Bot（阶段 05）

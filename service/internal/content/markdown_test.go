@@ -99,6 +99,34 @@ func TestAnonymousNames(t *testing.T) {
 	}
 }
 
+func TestNormalizeAnonymousName(t *testing.T) {
+	for _, test := range []struct {
+		input string
+		want  string
+		ok    bool
+	}{
+		{"壬程娄辰迟武", "壬程娄辰迟武", true},
+		{"  壬程娄辰迟武?  ", "壬程娄辰迟武", true},
+		{"壬程娄辰迟武？", "壬程娄辰迟武", true},
+		{"#anony_82dc84efd6185ce105a0f0205b3e644a", "壬程娄辰迟武", true},
+		{"#anony_82dc84efd6185ce105a0f0205b3e644a?", "壬程娄辰迟武", true},
+		{"#anony_5921ca7ebeb0a93d5afeb4f7a84bdcb4", "己梅韩辛沙沙", true},
+		{"#anony_105bdda13fb29b421690bf0cdc262b0b", "乙杨卓子罗麻", true},
+		{"", "", false},
+		{"   ", "", false},
+		{"?", "", false},
+		{"？", "", false},
+		{"#anony_short", "", false},
+		{"#anony_105bdda13fb29b421690bf0cdc262b0z", "", false},
+		{"#anony_105bdda13fb29b421690bf0cdc262b0ba", "", false},
+	} {
+		got, ok := NormalizeAnonymousName(test.input)
+		if ok != test.ok || got != test.want {
+			t.Errorf("NormalizeAnonymousName(%q) = (%q, %v), want (%q, %v)", test.input, got, ok, test.want, test.ok)
+		}
+	}
+}
+
 func TestMarkdownLiteralLessThan(t *testing.T) {
 	if got := Markdown("1 < 2 [b]still bold[/b]", nil); got != "1 &lt; 2 **still bold**" {
 		t.Fatal("literal less-than sign consumed following BBCode", got)

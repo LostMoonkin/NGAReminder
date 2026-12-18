@@ -14,25 +14,51 @@ var anonymousToken = regexp.MustCompile(`#anony_[[:alnum:]_]+`)
 // AnonymousName 保留接口已返回的可读名称，只转换完整、有效的匿名编码。
 func AnonymousName(text string) string {
 	return anonymousToken.ReplaceAllStringFunc(text, func(token string) string {
-		if len(token) != 39 {
-			return token
+		if decoded, ok := decodeAnonymousToken(token); ok {
+			return decoded + "?"
 		}
-		if _, err := hex.DecodeString(token[7:]); err != nil {
-			return token
-		}
-		var out strings.Builder
-		for j, i := 0, 6; j < 6; j, i = j+1, i+2 {
-			digits, alphabet := token[i:i+2], anonymousSurnames
-			if j == 0 || j == 3 {
-				digits, alphabet = token[i+1:i+2], anonymousStems
-			}
-			n, _ := strconv.ParseUint(digits, 16, 8)
-			if int(n) < len(alphabet) {
-				out.WriteRune(alphabet[n])
-			}
-		}
-		return out.String() + "?"
+		return token
 	})
+}
+
+// NormalizeAnonymousName 将匿名昵称或完整 #anony_ 编码规范化为不带问号的可读匿名昵称。
+func NormalizeAnonymousName(raw string) (string, bool) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return "", false
+	}
+	value = strings.TrimSpace(strings.TrimRight(value, "?？"))
+	if value == "" {
+		return "", false
+	}
+	if strings.HasPrefix(value, "#anony_") {
+		return decodeAnonymousToken(value)
+	}
+	return value, true
+}
+
+func decodeAnonymousToken(token string) (string, bool) {
+	if !strings.HasPrefix(token, "#anony_") || len(token) != 39 {
+		return "", false
+	}
+	if _, err := hex.DecodeString(token[7:]); err != nil {
+		return "", false
+	}
+	var out strings.Builder
+	for j, i := 0, 6; j < 6; j, i = j+1, i+2 {
+		digits, alphabet := token[i:i+2], anonymousSurnames
+		if j == 0 || j == 3 {
+			digits, alphabet = token[i+1:i+2], anonymousStems
+		}
+		n, _ := strconv.ParseUint(digits, 16, 8)
+		if int(n) < len(alphabet) {
+			out.WriteRune(alphabet[n])
+		}
+	}
+	if out.Len() == 0 {
+		return "", false
+	}
+	return out.String(), true
 }
 
 var anonymousStems = []rune("甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥")

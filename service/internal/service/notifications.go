@@ -277,11 +277,35 @@ func (n *Notifications) send(ctx context.Context, c repository.Channel, notice i
 	return n.sender.Send(ctx, c.Kind, target, app, notice, uuid)
 }
 
+func normalizeAnonymousNames(raw []string) ([]string, error) {
+	names := make([]string, 0, len(raw))
+	for _, item := range raw {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			continue
+		}
+		normalized, ok := content.NormalizeAnonymousName(trimmed)
+		if !ok {
+			if strings.HasPrefix(trimmed, "#anony_") {
+				return nil, InvalidInput("匿名编码格式无效，请填写可读匿名昵称或完整的 #anony_ 编码")
+			}
+			return nil, InvalidInput("匿名昵称不能为空")
+		}
+		if !slices.Contains(names, normalized) {
+			names = append(names, normalized)
+		}
+	}
+	return names, nil
+}
+
 func validateNotificationWatch(ctx context.Context, tx *repository.Store, w repository.Watch) error {
 	for _, uid := range w.AuthorUIDs {
 		if uid <= 0 {
 			return InvalidInput("作者 UID 必须为正整数")
 		}
+	}
+	if w.Kind == "uid" && len(w.AnonymousNames) > 0 {
+		return InvalidInput("仅 TID 监控支持配置匿名昵称白名单")
 	}
 	for _, id := range w.ChannelIDs {
 		if _, err := tx.Channel(ctx, id); err != nil {
@@ -289,6 +313,26 @@ func validateNotificationWatch(ctx context.Context, tx *repository.Store, w repo
 		}
 	}
 	return nil
+}
+
+func matchesWatchAuthor(w repository.Watch, p repository.Post) bool {
+	if w.Kind == "uid" {
+		return p.AuthorUID == w.UID
+	}
+	if w.Kind != "tid" {
+		return true
+	}
+	if len(w.AuthorUIDs) == 0 && len(w.AnonymousNames) == 0 {
+		return true
+	}
+	if len(w.AuthorUIDs) > 0 && slices.Contains(w.AuthorUIDs, p.AuthorUID) {
+		return true
+	}
+	if len(w.AnonymousNames) > 0 && p.AuthorUID < 0 {
+		name, ok := content.NormalizeAnonymousName(p.Author)
+		return ok && slices.Contains(w.AnonymousNames, name)
+	}
+	return false
 }
 
 // 观察去重属于 watch；事件与投递按全局内容去重，避免先由另一监控保存时漏通知。
@@ -304,7 +348,7 @@ func (n *Notifications) Record(ctx context.Context, tx *repository.Store, w repo
 		if e != nil {
 			return e
 		}
-		if !fresh || silent || w.Kind == "uid" && p.AuthorUID != w.UID || w.Kind == "tid" && len(w.AuthorUIDs) > 0 && !slices.Contains(w.AuthorUIDs, p.AuthorUID) {
+		if !fresh || silent || !matchesWatchAuthor(w, p) {
 			continue
 		}
 		event, e := tx.MatchEvent(ctx, saved.ID, w)

@@ -7,7 +7,7 @@
     {{template "schedule" .Data.Watch}}
     <input type="hidden" name="notifications_present" value="1">
     <fieldset class="channel-choices"><legend>通知渠道</legend>{{range .Data.Channels}}<label class="check"><input type="checkbox" name="channel_ids" value="{{.ID}}" {{if containsID $.Data.Watch.ChannelIDs .ID}}checked{{end}}>{{.Name}} <span class="muted">· {{if .Enabled}}已启用{{else}}已关闭{{end}}</span></label>{{else}}<p class="small muted">暂无渠道，新内容仍会进入收件箱。</p>{{end}}</fieldset>
-    {{if eq .Data.Watch.Kind "tid"}}<label>作者 UID 白名单（逗号分隔，留空表示全部作者）<input name="author_uids" value="{{intlist .Data.Watch.AuthorUIDs}}"></label>{{end}}
+    {{if eq .Data.Watch.Kind "tid"}}<label>作者 UID 白名单（逗号分隔，与匿名昵称白名单同时留空表示全部作者）<input name="author_uids" value="{{intlist .Data.Watch.AuthorUIDs}}"></label><label>匿名昵称白名单（逗号、空白或换行分隔，仅匹配匿名回帖，兼容末尾 ? 与 #anony_ 编码）<textarea name="anonymous_names" rows="2" spellcheck="false">{{strlist .Data.Watch.AnonymousNames}}</textarea></label>{{end}}
     <p class="small muted">未选渠道时仍将匹配的新内容放入收件箱；初始化和历史内容保持静默。</p>
     <p class="small muted">修改目标 ID 或初始化模式会重置基线，已保存内容保留。修改并发数、备注、频率或免拉取时段不影响水位。</p><div class="form-actions"><button type="submit">保存配置</button></div>
   </form>

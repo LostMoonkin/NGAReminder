@@ -155,7 +155,7 @@
 <p class="small muted">首次运行建立静默基线，不发送历史通知。时段按 {{.Settings.Timezone}} 解释。</p>
 {{template "schedule"}}
 <fieldset class="channel-choices"><legend>通知渠道</legend><input type="hidden" name="notifications_present" value="1">{{range .Channels}}<label class="check"><input type="checkbox" name="channel_ids" value="{{.ID}}">{{.Name}} <span class="muted">· {{if .Enabled}}已启用{{else}}已关闭{{end}}</span></label>{{else}}<p class="small muted">暂无渠道，新内容仍会进入收件箱。可稍后在通知渠道页配置。</p>{{end}}</fieldset>
-{{if eq .Kind "tid"}}<label>作者 UID 白名单<input name="author_uids" placeholder="逗号分隔；留空表示全部作者"></label>{{end}}
+{{if eq .Kind "tid"}}<label>作者 UID 白名单<input name="author_uids" placeholder="逗号分隔；与匿名昵称白名单同时留空表示全部作者"></label><label>匿名昵称白名单<textarea name="anonymous_names" rows="2" spellcheck="false" placeholder="逗号、空白或换行分隔；仅匹配匿名回帖，兼容末尾 ? 与 #anony_ 编码"></textarea></label>{{end}}
 <div class="form-actions"><a href="/admin/watches" class="text-link">取消</a><button type="submit">{{template "icon" "plus"}}创建监控</button></div>
 </form></section>{{template "footer" .}}
 </main></body></html>{{end}}
